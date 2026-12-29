@@ -1,0 +1,163 @@
+$incl "tokens.box"
+
+word tok_type: 0;
+word tok_val: 0;
+word tok_line: 1;
+byte[256] tok_str: @zero;
+byte tok_str_idx: 0;
+
+box make_token[word type, word val] (
+    tok_type: type;
+    tok_val: val;
+)
+
+box hex_val[byte c] (
+    if [c >= '0' && c <= '9'] (ret c - '0'; )
+    if [c >= 'a' && c <= 'f'] (ret c - 'a' + 10; )
+    if [c >= 'A' && c <= 'F'] (ret c - 'A' + 10; )
+    ret 0;
+)
+
+box next_token[word handle] (
+    word c: open fgetc[handle];
+
+    // skip comments & whitespaces
+    while [c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '/'] (
+        if [c == '/'] (
+            c: open fgetc[handle];
+            if [c == '/'] (
+                while [c != '\n' && c != '\r' && c != FILE_EOF] (
+                    c: open fgetc[handle];
+                )
+            ) else (
+                open fungetc[handle];
+                c: '/';
+                open make_token[TOK_SLASH, c];
+                ret TOK_SLASH;
+            )
+        ) else (
+            c: open fgetc[handle];
+        )
+    )
+
+    if [c == FILE_EOF] (
+        tok_type: TOK_EOF;
+        ret TOK_EOF;
+    )
+
+    if [c == '('] ( open make_token[TOK_LPAREN, c]; )
+    if [c == ')'] ( open make_token[TOK_RPAREN, c]; )
+    if [c == '['] ( open make_token[TOK_LBRACKET, c]; )
+    if [c == ']'] ( open make_token[TOK_RBRACKET, c]; )
+    if [c == ';'] ( open make_token[TOK_SEMICOLON, c]; )
+    if [c == ':'] ( open make_token[TOK_COLON, c]; )
+    if [c == ','] ( open make_token[TOK_COMMA, c]; )
+    if [c == '+'] ( open make_token[TOK_PLUS, c]; )
+    if [c == '*'] ( open make_token[TOK_STAR, c]; )
+    if [c == '-'] ( open make_token[TOK_MINUS, c]; )
+    if [c == '/'] ( open make_token[TOK_SLASH, c]; )
+    if [c == '%'] ( open make_token[TOK_PERCENT, c]; )
+    if [c == '~'] ( open make_token[TOK_TILDE, c]; )
+    if [c == '^'] ( open make_token[TOK_CARET, c]; )
+    if [c == '.'] ( open make_token[TOK_DOT, c]; )
+    if [c == '?'] ( open make_token[TOK_QUESTION, c]; )
+    if [c == '&'] ( open make_token[TOK_AMP, c]; )
+
+    if [open isdigit[c] == 1] (
+        word res: 0;
+        word old_c: c; // сохраняется C, т.к. требует проверки на hex
+        c: open fgetc[handle];
+        if [c == 'x' || c == 'X'] (
+            c: open fgetc[handle];
+            while [open isxdigit[c] == 1] (
+                res: (res << 4) | open hex_val[c];
+                c: open fgetc[handle];
+            )
+        ) else (
+            res: res * 10 + (old_c - '0');
+            while [open isdigit[c] == 1] (
+                res: res * 10 + (c - '0');
+                c: open fgetc[handle];
+            )
+        )
+        open fungetc[handle];
+        open make_token[TOK_NUM, res];
+    )
+
+    if [c == '\''] (
+        c: open fgetc[handle];
+        if [c == '\\'] (
+            c: open fgetc[handle];
+            if [c == 'r'] ( open make_token[TOK_NUM, '\r']; )
+            if [c == 'n'] ( open make_token[TOK_NUM, '\n']; )
+            if [c == 't'] ( open make_token[TOK_NUM, '\t']; )
+            if [c == '0'] ( open make_token[TOK_NUM, 0]; )
+            if [c == '\\'] ( open make_token[TOK_NUM, '\\']; )
+            if [c == '\''] ( open make_token[TOK_NUM, '\'']; )
+            if [c == '"'] ( open make_token[TOK_NUM, '\"']; )
+            if [c == 'x' || c == 'X'] (
+                word res: 0;
+                c: open fgetc[handle];
+                while [open isxdigit[c] == 1] (
+                    res: (res << 4) | open hex_val[c];
+                    c: open fgetc[handle];
+                )
+                open fungetc[handle];
+                open make_token[TOK_NUM, res];
+            )
+        ) else (
+            open make_token[TOK_NUM, c];
+        )
+        c: open fgetc[handle];
+        if [c != '\''] (
+            open printf["LEXER ERROR: excepted ' in char value\r\n"];
+            open make_token[TOK_ERR, -1];
+            ret TOK_ERR;
+        )
+    )
+
+    if [c == '"'] (
+        c: open fgetc[handle];
+        tok_str_idx: 0;
+        while [c != '"' && c != FILE_EOF] (
+            if [c == '\\'] (
+                c: open fgetc[handle];
+                if [c == 'r'] ( c: '\r'; )
+                else if [c == 'n'] ( c: '\n'; )
+                else if [c == 't'] ( c: '\t'; )
+                else if [c == '0'] ( c: 0; )
+            )
+            tok_str[tok_str_idx]: c;
+            tok_str_idx: tok_str_idx + 1;
+            c: open fgetc[handle];
+        )
+        tok_str[tok_str_idx]: 0x00;
+        tok_type: TOK_STR;
+    )
+
+    if [open isalpha[c] || c == '_'] (
+        tok_str_idx: 0;
+        while [open isalnum[c] == 1 || c == '_'] (
+            tok_str[tok_str_idx]: c;
+            tok_str_idx:tok_str_idx+1;
+            c: open fgetc[handle]; 
+        )
+        open fungetc[handle];
+        tok_str[tok_str_idx]: 0;
+        tok_type: TOK_IDENT;
+        if [open strcmp[tok_str, "box"] == 1] (tok_type: TOK_KW_BOX;)
+        if [open strcmp[tok_str, "open"] == 1] (tok_type: TOK_KW_OPEN;)
+        if [open strcmp[tok_str, "ret"] == 1] (tok_type: TOK_KW_RET;)
+        if [open strcmp[tok_str, "byte"] == 1] (tok_type: TOK_KW_BYTE;)
+        if [open strcmp[tok_str, "word"] == 1] (tok_type: TOK_KW_WORD;)
+        if [open strcmp[tok_str, "sword"] == 1] (tok_type: TOK_KW_SWORD;)
+        if [open strcmp[tok_str, "while"] == 1] (tok_type: TOK_KW_WHILE;)
+        if [open strcmp[tok_str, "if"] == 1] (tok_type: TOK_KW_IF;)
+        if [open strcmp[tok_str, "else"] == 1] (tok_type: TOK_KW_ELSE;)
+        if [open strcmp[tok_str, "string"] == 1] (tok_type: TOK_KW_STR;)
+        if [open strcmp[tok_str, "asm"] == 1] (tok_type: TOK_KW_ASM;)
+        if [open strcmp[tok_str, "asmf"] == 1] (tok_type: TOK_KW_ASMF;)
+    )
+
+    ret tok_type;
+)

@@ -1,0 +1,179 @@
+$incl <pros/io.box>
+$incl <string.box>
+
+box itoa[word num, *byte buf] (
+    if [num == 0] (buf[0]: '0'; buf[1]: 0; ret 0;)
+    byte[6] s;
+    byte i: 0;
+    while [num > 0] (
+        s[i]: '0' + (num % 10);
+        num: num / 10;
+        i:i+1;
+    )
+    while [i > 0] (
+        i:i-1;
+        buf.*: s[i];
+        buf:buf+1;
+    )
+    buf.*: 0;
+)
+
+box itoa8[byte num, *byte buf] (
+    num: num & 0xFF;
+    open itoa[num, buf];
+)
+
+box putc[byte ch] (
+    asmf[
+        "mov ah, 0x0E",
+        "mov al, %0",
+        "mov bl, 0x0F",
+        "int 0x10"
+    ](ch);
+)
+
+box __get_stack_w[word ptr] (
+    word val: 0;
+    asmf[
+        "mov bx, %1",
+        "ss:",
+        "mov ax, [bx]",
+        "mov %0, ax"
+    ](val, ptr);
+    ret val;
+)
+
+box __get_stack_b[word ptr] (
+    byte val: 0;
+    asmf[
+        "mov bx, %1",
+        "ss:",
+        "mov al, [bx]",
+        "mov %0, al"
+    ](val, ptr);
+)
+
+box printf[*byte str] (
+    word arg_ptr: (&str) + 2;
+    byte[6] conv_buf;
+
+    while [str.* != 0] (
+        if [str.* == '%'] (
+            str:str+1;
+            if [str.* == 'n'] (
+                open itoa[open __get_stack_w[arg_ptr], conv_buf];
+                open print_string[conv_buf];
+                arg_ptr:arg_ptr+2;
+            ) else if [str.* == 's'] (
+                open print_string[open __get_stack_w[arg_ptr]];
+                arg_ptr:arg_ptr+2;
+            ) else if [str.* == 'c'] (
+                open putc[(*byte)(arg_ptr).*];
+                arg_ptr:arg_ptr+2;
+            ) else (
+                open putc[str.*];
+            )
+        ) else (
+            open putc[str.*];
+        )
+        str:str+1;
+    )
+)
+
+byte[64] _arg_val: @zero;
+
+box get_arg[byte idx, *byte s] (
+    word cur_idx: 0;
+
+    while [s.* == ' ' && s.* != 0] (
+        s:s+1;
+    )
+
+    while [s.* != 0] (
+        if [cur_idx == idx] (
+            word k: 0;
+            while [s.* != ' ' && s.* != 0 && k < 63] (
+                _arg_val[k]: s.*;
+                k:k+1;
+                s:s+1;
+            )
+            _arg_val[k]: 0;
+            ret &_arg_val;
+        )  
+
+        while [s.* != ' ' && s.* != 0] (
+            s:s+1;
+        )
+
+        while [s.* == ' ' && s.* != 0] (
+            s:s+1;
+        )
+        cur_idx: cur_idx+1;
+    )
+
+    _arg_val[0]: 0;
+    ret &_arg_val;
+)
+
+box get_argc[*byte args] (
+    word cnt: 0;
+    word len: open strlen[args];
+
+    while [len > 0] (
+        if [args.* == ' '] (
+            cnt:cnt+1;
+        )
+        len:len-1;
+        args:args+1;
+    )
+
+    ret cnt+1;
+)
+
+// ret (BYTE (BOOL))
+box isdigit[byte c] (
+    if [c >= '0' && c <= '9'] (
+        ret 1;
+    )
+    ret 0;
+)
+
+// ret (BYTE (BOOL))
+box isxdigit[byte c] (
+    if [(c >= '0' && c <= '9') || ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))] (
+        ret 1;
+    )
+    ret 0;
+)
+
+// ret (BYTE (BOOL))
+box isalpha[byte c] (
+    if [(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')] (
+        ret 1;
+    )
+    ret 0;
+)
+
+// ret (BYTE (BOOL))
+box isalnum[byte c] (
+    if [open isdigit[c] == 1 || open isalpha[c] == 1] (
+        ret 1;
+    )
+    ret 0;
+)
+
+// ret (BYTE (CHAR))
+box tolower[byte c] (
+    if [c >= 'A' && c <= 'Z'] (
+        ret c + 32;
+    )
+    ret c;
+)
+
+box strlower[*byte s] (
+    word i: 0;
+    while [s[i] != 0] (
+        s[i]: open tolower[s[i]];
+        i:i+1;
+    )
+)

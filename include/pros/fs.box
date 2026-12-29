@@ -1,0 +1,370 @@
+// Wrapper for int 0x22 interrupt
+// $define FILE_NOT_FOUND -1
+
+@fastcall
+box init_pros_fs[] (
+    asm["mov ah, 0x00", "int 0x22"];
+)
+
+box fs_get_file_list[*byte buf, *word l, *word h, *word cnt] (
+    word lsize;
+    word hsize;
+    word count;
+    byte err: 0;
+
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x01",
+        "int 0x22",
+        "jnc .ok",
+        "mov ax, 0x01"
+        "mov %4, ax",
+        ".ok:",
+        "mov %1, bx",
+        "mov %2, cx",
+        "mov %3, dx"
+    ](buf, lsize, hsize, count, err);
+
+    l.*: lsize;
+    h.*: hsize;
+    cnt.*: count;
+
+    ret err;
+)
+
+// ret file size, -1 if error or not found
+box fs_load_file[string name, *byte buffer] (
+    word size: 0;
+
+    asmf[
+        "mov ah, 0x02",
+        "mov si, %0",
+        "mov cx, %1",
+        "int 0x22",
+        "jc .f",
+        "mov %2, bx",
+        "jmp .end",
+        ".f:",
+        "mov ax, 0xFFFF",
+        "mov %2, ax",
+        ".end:",
+    ](name, buffer, size);
+
+    ret size;
+)
+
+// ret 0 - success, -1 - error (inv filename, disk full, write error)
+box fs_write_file[string name, *byte data, word size] (
+    byte err: 0;
+
+    asmf[
+        "mov ah, 0x03",
+        "mov si, %0",
+        "mov bx, %1",
+        "mov cx, %2",
+        "int 0x22",
+        "jnc .e"
+        "mov ax, 0xFFFF",
+        "mov %3, ax"
+        ".e:"
+    ](name, data, size, err);
+
+    ret err;
+)
+
+// ret (BYTE (BOOL))
+box fs_check_file_exists[string name] (
+    byte exists: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x04",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, exists);
+
+    ret exists;
+)
+
+box fs_create_empty[string name] (
+    byte err: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x05",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, err);
+
+    ret err;
+)
+
+box fs_remove_file[string name] (
+    byte err: 0;
+    asmf[
+        "mov si, %0"
+        "mov ah, 0x06",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, err);
+
+    ret err;
+)
+
+
+// not work:
+box fs_rename_file[string old, string new] (
+    byte err: 0;
+    asmf[
+        "mov ah, 0x07",
+        "mov si, %0",
+        "mov bx, %2"
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](old, err, new);
+
+    ret err;
+)
+
+box fs_get_size[string name] (
+    word size: 0;
+    asmf[
+        "mov ah, 0x08",
+        "mov si, %0",
+        "int 0x22",
+        "jc .err",
+        "mov %1, bx",
+        "jmp .e",
+        ".err:",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, size);
+
+    ret size;
+)
+
+box fs_change_dir[string name] (
+    byte err: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x09",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, err);
+
+    ret err;
+)
+
+// 0 not in root, 1 - already in root
+box fs_go_parent[] (
+    byte root: 0;
+    asmf[
+        "mov ah, 0x0A",
+        "int 0x22",
+        "jnc .e"
+        "mov ax, 0x01",
+        "mov %0, ax",
+        ".e:"
+    ](root);
+
+    ret root;
+)
+
+box fs_create_dir[string name] (
+    byte err: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x0B",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, err);
+
+    ret err;
+)
+
+
+box fs_remove_dir[string name] (
+    byte err: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x0B",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, err);
+
+    ret err;
+)
+
+box fs_check_dir_exists[string name] (
+    byte exists: 0;
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x0D",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](name, exists);
+
+    ret exists;
+)
+
+box fs_push_current_dir[] (
+    asm["mov ah, 0x0E", "int 0x22"];
+)
+
+box fs_pop_current_dir[] (
+    asm["mov ah, 0x0F", "int 0x22"];
+)
+
+box fs_change_drive[string letter] (
+    byte err: 0;
+    asmf[
+        "mov ah, 0x12",
+        "mov si, %0",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](letter, err);
+
+    ret err; // not exists
+)
+
+// 0 - file not exists or all eight streams used
+box fs_stream_open[string name, *word l, *word h] (
+    word handle: 0; // 1..8
+    word lsize: 0;
+    word hsize: 0;
+
+    asmf[
+        "mov ah, 0x15",
+        "mov al, 0x00",
+        "mov si, %3",
+        "int 0x22",
+        "jc .e",
+        "mov %0, bx",
+        "mov %1, dx",
+        "mov %2, cx",
+        ".e:"
+    ](handle, lsize, hsize, name);
+    
+    l.*: lsize;
+    h.*: hsize;
+
+    ret handle;
+)
+
+box fs_stream_read_seg[word handle, word seg, *byte buf, word size] (
+    word bytes_read: 0;
+
+    asmf[
+        "mov ah, 0x15",
+        "mov al, 0x01",
+        "mov bx, %0",
+        "mov cx, %3",
+        "mov dx, %1",
+        "mov di, %2",
+        "int 0x22",
+        "jnc .ok",
+        "mov ax, 0xFFFF",
+        "mov %4, ax",
+        "jmp .end",
+        ".ok:",
+        "mov %4, ax",
+        ".end:"
+    ](handle, seg, buf, size, bytes_read);
+
+    ret bytes_read;
+)
+
+box fs_stream_read[word handle, *byte buf, word size] (
+    word seg: 0;
+    asmf["mov %0, ds"](seg);
+    ret open fs_stream_read_seg[handle, seg, buf, size];
+)
+
+box fs_stream_write_seg[word handle, word seg, *byte data, word size] (
+    word bytes_written: 0;
+
+    asmf[
+        "mov ah, 0x15",
+        "mov al, 0x02",
+        "mov bx, %0",
+        "mov dx, %1",
+        "mov di, %2",
+        "mov cx, %3",
+        "int 0x22",
+        "jnc .ok",
+        "mov ax, 0xFFFF",
+        "mov %4, ax",
+        ".ok:",
+        "mov %4, ax",
+        ".end:"
+    ](handle, seg, data, size, bytes_written);
+
+    ret bytes_written;
+)
+
+box fs_stream_write[word handle, *byte data, word size] (
+    word seg: 0;
+    asmf["mov %0, ds"](seg);
+    ret open fs_stream_write_seg[handle, seg, data, size];
+)
+
+box fs_stream_seek[word handle, word lpos, word hpos] (
+    byte err: 0;
+
+    asmf[
+        "mov ah, 0x15",
+        "mov al, 0x03",
+        "mov bx, %0",
+        "mov dx, %1",
+        "mov cx, %2",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %3, ax",
+        ".e:"
+    ](handle, lpos, hpos, err);
+
+    ret err;
+)
+
+box fs_stream_close[word handle] (
+    byte err: 0;
+    asmf[
+        "mov ah, 0x015",
+        "mov al, 0x04",
+        "mov bx, %0",
+        "int 0x22",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, ax",
+        ".e:"
+    ](handle, err);
+    ret err;
+)
+

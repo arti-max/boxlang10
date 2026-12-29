@@ -1,0 +1,80 @@
+// Wrapper for int 0x23 interrupt
+
+@fastcall
+box sys_get_version[] (
+    word ver: 0;
+    asmf["mov ah, 0x00", "int 0x23", "mov %0, ax"](ver);
+    ret ver;
+)
+
+box sys_alloc_mem[word size] (
+    word seg: 0;
+    
+    asmf[
+        "mov ah, 0x01",
+        "mov bx, %0",
+        "int 0x23",
+        "mov %1, ax"
+    ](size, seg);
+
+    ret seg;
+)
+
+box sys_free_mem[word seg] (
+    byte err: 0;
+
+    asmf[
+        "mov ah, 0x02",
+        "mov bx, %0",
+        "int 0x23",
+        "jnc .e",
+        "mov ax, 0xFFFF",
+        "mov %1, al",
+        ".e:"
+    ](seg, err);
+
+    ret err;
+)
+
+box sys_get_free[*word h, *word l] (
+    word hw;
+    word lw;
+
+    asmf[
+        "mov ah, 0x03",
+        "int 0x23",
+        "mov %0, dx",
+        "mov %1, ax"
+    ](hw, lw);
+
+    h.*: hw;
+    l.*: lw;
+)
+
+box sys_exit[] (
+    asm["mov ah, 0x12", "int 0x23"];
+)
+
+box sys_sleep[word ticks] (
+    asmf[
+        "mov ah, 0x14",
+        "mov cx, %0",
+        "int 0x23"
+    ](ticks);
+)
+
+box sys_yield[] (
+    asm["mov ah, 0x13", "int 0x23"];
+)
+
+box sys_get_key[] (
+    word code_sym: 0;
+
+    asmf[
+        "mov ah, 0x16",
+        "int 0x23",
+        "mov %0, ax"
+    ](code_sym);
+
+    ret code_sym; // h - code ; l - ascii char
+)

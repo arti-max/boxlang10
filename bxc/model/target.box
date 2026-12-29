@@ -1,0 +1,25 @@
+// Memory models
+
+$define TARGET_BIN 0
+$define TARGET_PLE 1
+
+$define TINY TARGET_BIN
+$define SMALL TARGET_PLE
+
+word target_mode: TARGET_BIN; // target memory model
+word data_base_addr: 0x8000;
+
+// function to set current memory model
+box set_target_mode[word mode] (
+    target_mode: mode;
+    if [mode == TARGET_BIN] (
+        data_base_addr: 0x8000; // .bin offset (32kb memory)
+    ) else (
+        data_base_addr: 0x0000; // .ple offset (cs:0x0000 - 64kb memory)
+    )
+)
+
+// getter for global addr in code
+box get_data_addr[word offset] (
+    ret data_base_addr + offset;
+)

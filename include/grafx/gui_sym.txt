@@ -1,0 +1,84 @@
+# Library: gui.lib | Total symbols: 81
+# Name                             Location                 Offset   Arguments (IN)
+# --------------------------------------------------------------------------------------------
+gfx_clipn                        unknown                  0x0000   -
+gfx_clip_l                       unknown                  0x0001   -
+gfx_clip_t                       unknown                  0x000D   -
+gfx_clip_r                       unknown                  0x0019   -
+gfx_clip_b                       unknown                  0x0025   -
+gfx_clip_reset                   grafx.inc:22             0x0031   none
+gfx_clip_add                     grafx.inc:35             0x0037   CX = x DX = y SI = width DI = height
+gfx_clip_test                    grafx.inc:66             0x0069   CX = x DX = y
+gfx_pixel                        grafx.inc:109            0x00A1   CX = x DX = y AL = colour (0..15)
+gfx_pixel_raw                    grafx.inc:128            0x00B3   CX = x DX = y AL = colour (0..15)
+gfx_px_col                       unknown                  0x0125   -
+gfx_plot_cur                     grafx.inc:209            0x0126   CX = x DX = y
+gfx_col                          unknown                  0x012F   -
+gfx_xor                          unknown                  0x0130   -
+gfx_reset_sr                     grafx.inc:224            0x0131   none
+gfx_hl_putmask                   grafx.inc:243            0x0140   AH    = bit mask ES:DI = byte offset in VRAM
+gfx_hline                        grafx.inc:266            0x0155   CX = x1 BX = x2 DX = y AL = colour (0..15)
+gfx_hline_split                  grafx.inc:284            0x0164   CX = x1 BX = x2 DX = y AL = colour (0..15)
+gfx_hline_raw                    grafx.inc:363            0x01FA   CX = x1 BX = x2 DX = y AL = colour (0..15)
+gfx_hl_col                       unknown                  0x02ED   -
+gfx_hl_fn                        unknown                  0x02EE   -
+gfx_hl_lmask                     unknown                  0x02EF   -
+gfx_hl_rmask                     unknown                  0x02F0   -
+gfx_hl_b1                        unknown                  0x02F1   -
+gfx_hl_b2                        unknown                  0x02F3   -
+gfx_line                         grafx.inc:515            0x02F5   CX = x1 DX = y1 SI = x2 DI = y2 AL = colour (0..15)
+gfx_rect                         grafx.inc:612            0x03BD   CX = x DX = y SI = width DI = height AL = colour (0..15)
+gfx_fill_rect                    grafx.inc:670            0x043B   CX = x DX = y SI = width DI = height AL = colour (0..15)
+gfx_circle                       grafx.inc:705            0x0473   CX = centre x DX = centre y BX = radius AL = colour (0..15)
+gfx_fill_circle                  grafx.inc:799            0x0571   CX = centre x DX = centre y BX = radius AL = colour (0..15)
+gfx_fill_ellipse                 grafx.inc:886            0x064F   CX = centre x DX = centre y SI = x radius DI = y radius AL = colour (0..15)
+gfx_isqrt                        grafx.inc:948            0x06E6   AX = value
+wm_entry                         wm.inc:44                0x070F   BL = task id
+wm_probe                         wm.inc:57                0x071A   none
+wm_locate                        wm.inc:85                0x0744   none
+surf_windowed                    unknown                  0x077A   -
+surf_close                       unknown                  0x077B   -
+surf_dirty                       unknown                  0x077C   -
+surf_ox                          unknown                  0x077D   -
+surf_oy                          unknown                  0x077F   -
+surf_w                           unknown                  0x0781   -
+surf_h                           unknown                  0x0783   -
+surf_cl                          unknown                  0x0785   -
+surf_ct                          unknown                  0x0787   -
+surf_cr                          unknown                  0x0789   -
+surf_cb                          unknown                  0x078B   -
+surf_clipn                       unknown                  0x078D   -
+surf_sync                        surf.inc:40              0x078F   none
+surf_clip_fetch                  surf.inc:110             0x0835   ES:DI = this task's entry in the manager's block
+surf_clear                       surf.inc:144             0x087A   AL = colour (0..15)
+surf_fs_clear                    surf.inc:165             0x0898   AL = colour (0..15)
+surf_hline                       surf.inc:225             0x08EC   CX = x1 BX = x2 DX = y AL = colour (0..15)
+surf_pixel                       surf.inc:276             0x094F   CX = x DX = y AL = colour (0..15)
+surf_vline                       surf.inc:291             0x0957   CX = x DX = y1 BX = y2 AL = colour (0..15)
+surf_line                        surf.inc:329             0x0995   CX = x1 DX = y1 SI = x2 DI = y2 AL = colour (0..15)
+surf_visible                     surf.inc:422             0x0A61   CX = x DX = y SI = width DI = height (surface-relative)
+surf_begin_paint                 surf.inc:489             0x0AD9   none
+surf_end_paint                   surf.inc:511             0x0AF0   none
+surf_cursor_on                   unknown                  0x0AFE   -
+surf_fill_rect                   surf.inc:532             0x0AFF   CX = x DX = y SI = width DI = height AL = colour (0..15)
+surf_fill_circle                 surf.inc:570             0x0B45   CX = centre x DX = centre y BX = radius AL = colour (0..15)
+surf_print                       surf.inc:655             0x0C24   CX = x (top-left, surface-relative) DX = y SI = string pointer AL = colour (0..15)
+surf_font_get                    surf.inc:746             0x0D02   none
+surf_font_seg                    unknown                  0x0D36   -
+surf_font_off                    unknown                  0x0D38   -
+surf_font_ready                  unknown                  0x0D3A   -
+surf_input                       surf.inc:785             0x0D3B   none
+surf_in_rect                     surf.inc:818             0x0D81   CX = x, DX = y, SI = width, DI = height (surface-relative)
+surf_text_w                      surf.inc:850             0x0DA9   SI = string pointer
+surf_rect                        surf.inc:871             0x0DBE   CX = x, DX = y, SI = width, DI = height, AL = colour (0..15) ========================================================================
+surf_button                      surf.inc:920             0x0E3B   CX = x, DX = y, SI = width, DI = height BX = caption pointer, AL = pressed (0 = normal, 1 = held)
+surf_menu                        surf.inc:1003            0x0F1A   CX = x, DX = y (top-left), SI = width, DI = item count BX = pointer to an array of string pointers, AL = highlight index (0xFF for none)
+surf_menu_hit                    surf.inc:1081            0x0FE2   CX = x, DX = y, SI = width, DI = item count (same as surf_menu)
+surf_slider                      surf.inc:1117            0x1010   CX = x, DX = y, SI = width, DI = height AX = value, BX = minimum, BP = maximum
+surf_slider_val                  surf.inc:1186            0x10AB   CX = x, DX = y, SI = width, DI = height (same as surf_slider) BX = minimum, BP = maximum
+surf_mx                          unknown                  0x1108   -
+surf_my                          unknown                  0x110A   -
+surf_mb                          unknown                  0x110C   -
+surf_mb_prev                     unknown                  0x110D   -
+surf_mpress                      unknown                  0x110E   -
+surf_mrelease                    unknown                  0x110F   -

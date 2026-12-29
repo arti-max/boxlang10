@@ -1,0 +1,17 @@
+
+/*
+
+!.gitignore
+!README.md
+
+!bxc/
+!bxc/**
+!include/
+!include/**
+
+
+!bin/
+bin/*
+boxide/*
+src/*
+!bin/BXC.PLE

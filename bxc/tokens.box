@@ -1,0 +1,71 @@
+// last: 56
+
+$define TOK_ERR -1
+$define TOK_EOF 1
+$define TOK_IDENT 2
+$define TOK_STR 3
+$define TOK_NUM 4
+
+// keywords:
+$define TOK_KW_OPEN 5
+$define TOK_KW_BOX 6
+$define TOK_KW_RET 7
+$define TOK_KW_ASM 8
+$define TOK_KW_ASMF 9
+$define TOK_KW_IF 10
+$define TOK_KW_ELSE 11
+$define TOK_KW_WHILE 12
+$define TOK_KW_AS 13
+
+// types:
+$define TOK_KW_BYTE 14
+$define TOK_KW_WORD 15
+$define TOK_KW_SWORD 56
+$define TOK_KW_STR 16
+
+// directives:
+$define TOK_DIR_DEF 17
+$define TOK_DIR_INCL 18
+$define TOK_DIR_EXP 19
+$define TOK_DIR_USE 20
+
+$define TOK_AT_FASTCALL 21
+$define TOK_AT_DESC 22
+$define TOK_AT_AUTHOR 23
+$define TOK_AT_ZERO 24
+
+// symbols and other:
+$define TOK_LPAREN 25
+$define TOK_RPAREN 26
+$define TOK_LBRACKET 27
+$define TOK_RBRACKET 28
+$define TOK_SEMICOLON 29
+$define TOK_COMMA 30
+$define TOK_COLON 31
+$define TOK_ASSIGN 32
+$define TOK_PLUS 33
+$define TOK_MINUS 34
+$define TOK_STAR 35
+$define TOK_POW 36
+$define TOK_SLASH 37
+$define TOK_PERCENT 38
+$define TOK_DOT 39
+$define TOK_AMP 40
+$define TOK_DAMP 41
+$define TOK_PIPE 42
+$define TOK_DPIPE 43
+$define TOK_TILDE 44
+$define TOK_CARET 45
+$define TOK_SHL 46
+$define TOK_SHR 47
+$define TOK_ANGLE_LIT 48
+
+// equals
+$define TOK_EQU 49
+$define TOK_NEQU 50
+$define TOK_LESS 51
+$define TOK_LEQU 52
+$define TOK_GREATER 53
+$define TOK_GEQU 54
+$define TOK_QUESTION 55
+

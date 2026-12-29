@@ -1,0 +1,21 @@
+// Dynamic buffer in memory
+
+box buf_init[*word desc, word init_cap] (
+
+)
+
+box buf_grow[*word desc, word bytes] (
+
+)
+
+box buf_push_byte[*word desc, byte val] (
+
+)
+
+box buf_push_word[*word desc, word val] (
+
+)
+
+box buf_push_struct[*word desc, *byte src, word struct_size] (
+    
+)

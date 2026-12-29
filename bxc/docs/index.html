@@ -1,0 +1,29 @@
+<TITLE>BoxLang10 Reference</TITLE>
+<ISINDEX>
+
+
+<H1>BoxLang10 Compiler (BXC) Documentation</H1>
+
+This is the manual for BoxLang10, a 16-bit programming language for x86 systems.
+<P>
+Compiler usage:
+<PRE>
+BXC.PLE input.box [-o output.ple]
+</PRE>
+
+<H2>Contents</H2>
+<UL>
+  <LI><A HREF="lang.html">Language Syntax</A>
+  <LI><A HREF="std.html">Standard Library</A>
+  <LI><A HREF="pros.html">System Calls (PRos)</A>
+</UL>
+
+<H2><A NAME="example">Example</A></H2>
+<PRE>
+box _start[] (
+    open printf["Hello, 16-bit!\r\n"];
+    ret 0;
+)
+</PRE>
+
+<ADDRESS>arti | BoxLang10 v1.0</ADDRESS>

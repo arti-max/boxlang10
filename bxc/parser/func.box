@@ -1,0 +1,205 @@
+$define MAX_CALL_FIXUPS 512
+
+word[512] _fn_names: @zero;
+word[512] _fn_addr: @zero;
+byte[512] _fn_is_defined: @zero;
+byte[512] _fn_argc: @zero;
+word[32] _epilouge_jmps: @zero;
+
+word[512] _call_fix_pos: @zero;
+word[512] _call_fix_fn_id: @zero;
+word _call_fix_cnt: 0;
+
+// local vars:
+word[64] _loc_names: @zero;
+sword[64] _loc_bp_off: @zero;
+byte[64] _loc_types: @zero;
+
+word _loc_count: 0;
+word _loc_stack_size: 0;
+word _epilouge_jmp_cnt: 0;
+word _fn_count: 0;
+
+box add_epilogue_jmp[word patch] (
+    _epilouge_jmps[_epilouge_jmp_cnt]: patch;
+    _epilouge_jmp_cnt:_epilouge_jmp_cnt+1;
+)
+
+box has_local[word pool_ptr];
+box get_local_id[word pool_ptr];
+
+$incl "stmt.box"
+
+// ret (SWORD)
+box find_fn[word pool_ptr] (
+    if [_fn_count == 0] ( ret -1; )
+    word fn: 0;
+    while [fn < _fn_count] (
+        if [_fn_names[fn] == pool_ptr] (ret fn; )
+        fn:fn+1;
+    )
+    ret -1;
+)
+
+// ret (BYTE (BOOL))
+box has_local[word pool_ptr] (
+    if [_loc_count == 0] ( ret 0; )
+    word i: 0;
+    while [i < _loc_count] (
+        if [_loc_names[i] == pool_ptr] ( ret 1; )
+        i:i+1;
+    )
+    ret 0;
+)
+
+// ret (WORD)
+box get_local_id[word pool_ptr] (
+    word i: 0;
+    while [i < _loc_count] (
+        if [_loc_names[i] == pool_ptr] (ret i;)
+        i:i+1;
+    )
+    ret 0;
+)
+
+box add_call_fixup[word fn_id, word patch_pos] (
+    if [_call_fix_cnt < MAX_CALL_FIXUPS] (
+        _call_fix_fn_id[_call_fix_cnt]: fn_id;
+        _call_fix_pos[_call_fix_cnt]: patch_pos;
+        _call_fix_cnt:_call_fix_cnt+1;
+    )
+)
+
+box apply_call_fixups[] (
+    word i: 0;
+    while [i < _call_fix_cnt] (
+        word fn_id: _call_fix_fn_id[i];
+        word pos: _call_fix_pos[i];
+
+        if [_fn_is_defined[fn_id] == 0] (
+            open printf["Parser error: undefined function '%s'\r\n", _fn_names[fn_id]];
+            open bxc_exit[];
+        )
+
+        word target: _fn_addr[fn_id];
+        open patch_jmp_[pos, target]; // по сути patch_jmp_ парсит просто адрес, т.е. даже не jmp может
+        i:i+1;
+    )
+    _call_fix_cnt: 0;
+)
+
+box parse_box_decl[] (
+    open advance[]; // kw box
+    word pool_pos: open add_to_pool[tok_str];
+    open expect[TOK_IDENT]; // func name
+
+    word cur_fn_id: _fn_count;
+
+    word pool_ptr: open get_pool_ptr[pool_pos];
+
+    sword _fn_d: open find_fn[pool_ptr];
+    if [_fn_d != -1] (
+        word is_defined: _fn_is_defined[_fn_d];
+        if [is_defined == 1] (
+            open printf["Lexer error: redefenition of function '%s'\r\n", pool_ptr];
+            open bxc_exit[];
+        ) else (
+            cur_fn_id: _fn_d;
+        )
+    )
+    _fn_names[cur_fn_id]: pool_ptr;
+    word isEntry: open strcmp[pool_ptr, "_start"];
+
+
+    // парсим аргументы, объявляем их
+    _loc_count: 0;
+    _loc_stack_size: 0;
+    open expect[TOK_LBRACKET]; // [
+    // TODO: arg parse
+    word arg_size: 0;
+    while [tok_type != TOK_RBRACKET] (
+        if [open is_type_token[tok_type] == 1] (
+            if [tok_type == TOK_STAR] (
+                open printf["ARG %s: ptr's don't work\r\n"];
+                open advance[];
+            )
+            word type: tok_type;
+            open advance[]; // kw type
+
+            word l_pool_pos: open add_to_pool[tok_str];
+            open expect[TOK_IDENT];
+            word l_pool_ptr: open get_pool_ptr[l_pool_pos];
+
+            if [open has_local[l_pool_ptr] == 1] (
+                open printf["Parser error: duplicate of local var: '%s'\r\n", l_pool_ptr];
+                open bxc_exit[];
+                ret;
+            )
+
+            // save arg to function area
+            arg_size:arg_size+2;
+            // sword off: 0 + arg_size;
+            _loc_names[_loc_count]: l_pool_ptr;
+            // _loc_bp_off[_loc_count]: off;
+            _loc_types[_loc_count]: type;
+            _loc_count:_loc_count+1;
+
+            open printf["Arg decl: %s, %n, %n\r\n", l_pool_ptr, type, arg_size];
+            if [tok_type != TOK_RBRACKET] (
+                open expect[TOK_COMMA];
+            )
+        )
+    )
+    open expect[TOK_RBRACKET]; // ]
+
+    // заполняем аргументам смещение относительно bp в обратном порядке
+    word k: 0;
+    while [k < _loc_count] (
+        sword off: arg_size - k*2;
+        _loc_bp_off[k]: off;
+        k:k+1;
+    )
+
+    if [tok_type == TOK_SEMICOLON] (
+        open advance[]; // pop ;
+        _fn_count:_fn_count+1;
+        ret -1;
+    )
+    _fn_is_defined[cur_fn_id]: 1;
+
+    open expect[TOK_LPAREN]; // (
+
+    if [isEntry == 1] (
+        open patch_jmp[init_jmp];
+        global_jmp: open emit_jmp_forward[];
+    )
+    
+    // emit prologue:
+    _fn_addr[cur_fn_id]: open emit_get_code_size[];
+    open push_bp[];
+    open mov16_reg[BP, SP];
+    word sp_patch: open emit_sub_sp_imm_placeholder[];
+
+    while [tok_type != TOK_RPAREN && tok_type != TOK_EOF] (
+        open parse_stmt[];
+    )
+
+    open expect[TOK_RPAREN]; // )
+
+    open patch_sub_sp[sp_patch, _loc_stack_size];
+
+    byte i: 0;
+    while [i < _epilouge_jmp_cnt] (
+        open patch_jmp[_epilouge_jmps[i]];
+        i:i+1;
+    )
+    _epilouge_jmp_cnt:0;
+
+    open mov16_reg[SP, BP];
+    open pop_bp[];
+    open retn[];
+
+    open printf["Funstion '%s': loc vars cnt: %n\r\n", pool_ptr, _loc_count];
+
+    _fn_count:_fn_count+1;
+)

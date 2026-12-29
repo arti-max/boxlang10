@@ -1,0 +1,25 @@
+// idk why i did this
+
+box get_ss[] (
+    word seg: 0;
+    asmf["mov %0, ss](seg);
+    ret seg;
+)
+
+box get_ds[] (
+    word seg: 0;
+    asmf["mov %0, ds](seg);
+    ret seg;
+)
+
+box get_es[] (
+    word seg: 0;
+    asmf["mov %0, es](seg);
+    ret seg;
+)
+
+box get_cs[] (
+    word seg: 0;
+    asmf["mov %0, cs](seg);
+    ret seg;
+)

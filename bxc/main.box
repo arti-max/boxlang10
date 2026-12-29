@@ -1,0 +1,102 @@
+@author "arti"
+@desc "BXC - BoxLang10 Compiler v1.0"
+@nosplash
+
+$incl <std.box>
+$incl <file.box>
+$incl <pros/sys.box>
+
+box bxc_exit[] (
+    if [open fs_check_file_exists["_data.tmp"] == 0] (
+        open fs_remove_file["_data.tmp"];
+    )
+    open sys_exit[];
+)
+
+$incl "model/target.box"
+$incl "arch/x86_16.box"
+$incl "strpool.box"
+$incl "lexer.box"
+$incl "dirs.box"
+$incl "parser/parser.box"
+
+byte[128] buffer: @zero;
+
+box _start[string args] (
+    // arg process: 
+    word argc: open get_argc[args];
+
+    if [argc == 0] (
+        open printf["Usage: BXC.PLE <input.box> [-o <output.ple / .bin>]\r\n"];
+        ret 1;
+    )  
+
+    open printf["Arg CNT: %n\r\n", argc];
+
+    byte[64] in_file: @zero;
+    byte[64] out_file: @zero;
+    open strcpy["out.ple", out_file];
+
+    word i: 0;
+    while [i < argc] (
+        string arg: open get_arg[i, args];
+
+        if [open strcmp[arg, "-o"] == 1] (
+            i:i+1;
+            if [i < argc] (
+                open strcpy[open get_arg[i, args], out_file];
+            ) else (
+                open printf["Error: expected file name after -o\r\n"];
+                ret 1;
+            )
+        ) else if [arg.* != '-'] (
+            open strcpy[arg, in_file];
+        ) else (
+            open printf["Unknown flag: %s\r\n", arg];
+        )
+
+        i:i+1;
+    )
+
+    if [in_file[0] == 0] (
+        open printf["Error: no input file\r\n"];
+        ret 1;
+    )
+
+    // main gen code:
+
+    open printf["Input file: %s\r\n", in_file];
+    open printf["Out file: %s\r\n", out_file];
+
+    word f: open fopen[in_file];
+    if [f == 0] (
+        open printf["Error while open file: %s\r\n", in_file];
+        ret -1;
+    )
+
+    byte ok: open emit_set_output_handle[out_file];
+    if [ok == 1] (
+        open bxc_exit[];
+    )
+
+    //while [tok_type != TOK_EOF] (
+    //    open next_token[f];
+    //    open printf["token: %n, val: %c/%n, str_v: %s\r\n", tok_type, tok_val, tok_val, tok_str];
+    //)
+    open printf["================= PARSER ==================\r\n"];
+    open parse[f];
+
+    // open mov8_imm[AH, 0x01];
+    // open mov16_imm[SI, 0x8008];
+    // open int_[0x21];
+    // open retn[];
+    // 0x8000 + 8 (str: hi!)
+    // open buf_put_byte['h'];
+    // open buf_put_byte['i'];
+    // open buf_put_byte['!'];
+    // open buf_put_byte[0x00];
+
+    open save_to_file[];
+
+    ret 0;
+)

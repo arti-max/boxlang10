@@ -1,0 +1,48 @@
+$export <lib/gui.lib>
+
+$define WM_OFF_OWNER 0x0003
+$define WM_OFF_ENTRIES 0x0008
+
+$define WM_F_WINDOWED 0x01
+$define WM_F_CLOSE 0x02
+$define WM_F_DIRTY 0x04
+
+box wm_entry[byte task_id] (
+    word offset: 0;
+    asmf[
+        "mov bl, %1",
+        "call wm_entry",
+        "mov %0, ax"
+    ](offset, task_id);
+    ret offset;
+)
+
+box wm_probe[] (
+    word seg_res: 0;
+    asmf[
+        "call wm_probe",
+        "jc .fail",
+        "mov ax, es",
+        "jmp .ok",
+        ".fail:",
+        "xor ax, ax",
+        ".ok:",
+        "mov %0, ax"
+    ](seg_res);
+    ret seg_res;
+)
+
+box wm_locate[] (
+    word seg_res: 0;
+    asmf[
+        "call wm_locate",
+        "jc .fail",
+        "mov ax, es",
+        "jmp .ok",
+        ".fail:",
+        "xor ax, ax",
+        ".ok:",
+        "mov %0, ax"
+    ](seg_res);
+    ret seg_res;
+)

@@ -1,0 +1,86 @@
+$export <lib/gui.lib>
+
+$use surf_sync[]
+$use surf_begin_paint[] 
+$use surf_end_paint[]
+
+// wrappers:
+
+box surf_clear[byte col] (
+    asmf[
+        "mov al, %0",
+        "call surf_clear"
+    ](col);
+)
+
+@fastcall
+box surf_input[] (
+    asm["call surf_input"];
+)
+
+box surf_print[word x, word y, string text, byte color] (
+    asmf[
+        "mov cx, %0",
+        "mov dx, %1",
+        "mov si, %2",
+        "mov al, %3",
+        "call surf_print"
+    ](x, y, text, color);
+)
+
+// getters:
+
+box surf_get_mx[] (
+    word x: 0;
+    asmf[
+        "mov bx, surf_mx",
+        "cs:",
+        "mov ax, [bx]", 
+        "mov %0, ax"
+    ](x);
+    ret x;
+)
+
+box surf_get_my[] (
+    word y: 0;
+    asmf[
+        "mov bx, surf_my",
+        "cs:",
+        "mov ax, [bx]", 
+        "mov %0, ax"
+    ](y);
+    ret y;
+)
+
+box surf_get_mb[] (
+    byte b: 0;
+    asmf[
+        "mov bx, surf_mb",
+        "cs:",
+        "mov al, [bx]", 
+        "mov %0, al"
+    ](b);
+    ret b;
+)
+
+box surf_is_clicked[] (
+    byte p: 0;
+    asmf[
+        "mov bx, surf_mpress",
+        "cs:",
+        "mov al, [bx]", 
+        "mov %0, al"
+    ](p);
+    ret p;
+)
+
+box surf_is_closing[] (
+    byte c: 0;
+    asmf[
+        "mov bx, surf_close",
+        "cs:",
+        "mov al, [bx]",
+        "mov %0, al"
+    ](c);
+    ret c;
+)

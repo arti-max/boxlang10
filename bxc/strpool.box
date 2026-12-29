@@ -1,0 +1,32 @@
+// String Pool - Global String Save Area
+
+
+byte[8192] str_pool: @zero;
+word pool_pos: 0;
+
+// ret (SWORD)
+box in_pool[*byte s] (
+    sword pos: 0;
+    while [pos < pool_pos] (
+        if [open strcmp[str_pool+pos, s] == 1] (ret pos;)
+        word len: open strlen[str_pool+pos];
+        pos: pos+len+1;
+    )
+    ret -1;
+)
+
+// ret (WORD)
+box add_to_pool[*byte s] (
+    sword has: open in_pool[s];
+    if [has != -1] (ret has;)
+    open strcpy[s, str_pool+pool_pos];
+    word pos: pool_pos;
+    word len: open strlen[s];
+    pool_pos:pool_pos+len+1;
+    ret pos;
+)
+
+// ret (*WORD)
+box get_pool_ptr[word pos] (
+    ret str_pool+pos;
+)

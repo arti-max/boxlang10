@@ -1,0 +1,125 @@
+// Wrapper for int 0x21 interrupt
+
+@fastcall
+box init_pros_io[] (
+    asm["mov ah, 0x00", "int 0x21"];
+)
+
+@fastcall
+box print_white_string[string s] (
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x01",
+        "int 0x21"
+    ](s);
+)
+
+@fastcall
+box print_green_string[string s] (
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x02",
+        "int 0x21"
+    ](s);
+)
+
+@fastcall
+box print_cyan_string[string s] (
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x03",
+        "int 0x21"
+    ](s);
+)
+
+@fastcall
+box print_red_string[string s] (
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x04",
+        "int 0x21"
+    ](s);
+)
+
+@fastcall
+box print_newline[] (
+    asm[
+        "mov ah, 0x05",
+        "int 0x21"
+    ];
+)
+
+@fastcall
+box clear_screen[] (
+    asm[
+        "mov ah, 0x06",
+        "int 0x21"
+    ];
+)
+
+// palette from (https://github.com/PRoX2011/x16-PRos/blob/main/docs/API.md#color-palette)
+@fastcall
+box set_text_color[byte color] (
+    asmf[
+        "mov bl, %0",
+        "mov ah, 0x07",
+        "int 0x21"
+    ](color);
+)
+
+@fastcall
+box print_string[string s] (
+    asmf[
+        "mov si, %0",
+        "mov ah, 0x08",
+        "int 0x21"
+    ](s);
+)
+
+// ret:
+// h - hours
+// m - minutes
+// s - seconds
+box get_system_time[*byte h, *byte m, *byte s] (
+    byte ch;
+    byte cl;
+    byte dh;
+
+    asmf[
+        "mov ah, 0x0A",
+        "int 0x21",
+        "mov %0, ch",
+        "mov %1, cl",
+        "mov %2, dh"
+    ](ch, cl, dh);
+
+    h.*: ch;
+    m.*: cl;
+    s.*: dh;
+)
+
+box get_system_date[*byte century, *byte year, *byte month, *byte day] (
+    byte ch;
+    byte cl;
+    byte dh;
+    byte dl;
+
+    asmf[
+        "mov ah, 0x0B",
+        "int 0x21",
+        "mov %0, ch",
+        "mov %1, cl",
+        "mov %2, dh",
+        "mov %3, dl"
+    ](ch, cl, dh, dl);
+
+    century.*: ch;
+    year.*: cl;
+    month.*: dh;
+    day.*: dl;
+)
+
+@fastcall
+box clear_screen_with_theme[] (
+    asm["mov ah, 0x0C", "int 0x21"];
+)

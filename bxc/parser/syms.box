@@ -1,0 +1,123 @@
+word[128] _sym_names: @zero;
+word[128] _sym_offset: @zero;
+byte[128] _sym_type: @zero;
+word[128] _sym_count: @zero; // 0 - variable, 1..65535 - array
+word _sym_idx: 0;
+
+// переменные для прыжков по генерации глобальных переменных
+// var1 decl...
+// jmp var2
+// var2 decl..
+// jmp init_jmp
+word glob_init_entry: 0;
+word glob_init_tail_jmp: 0;
+
+// ret (BYTE (BOOL))
+box has_gsym[word pool_ptr] (
+    if [_sym_idx == 0] (ret 0;)
+    word i: 0;
+    while [i < _sym_idx] (
+        if [_sym_names[i] == pool_ptr] (ret 1;)
+        i:i+1;
+    )
+    ret 0;
+)
+
+// ret (WORD)
+box find_gsym[word pool_ptr] (
+    if [_sym_idx == 0] (ret 0;)
+    word i: 0;
+    while [i < _sym_idx] (
+        if [_sym_names[i] == pool_ptr] (ret i;)
+        i:i+1;
+    )
+    ret 0;
+)
+
+// ret (WORD)
+box get_current_gsym_id[] (
+    ret _sym_idx;
+)
+
+// ret (BYTE (BOOL))
+box add_global_sym[word pool_ptr] (
+    if [open has_gsym[pool_ptr] == 1] (ret 0;)
+    _sym_names[_sym_idx]: pool_ptr;
+    _sym_idx:_sym_idx+1;
+    ret 1;
+)
+
+// ret (WORD)
+box get_gsym_off[word pool_ptr] (
+    if [open has_gsym[pool_ptr] == 0] (ret 0;)
+    word id: open find_gsym[pool_ptr];
+    ret _sym_offset[id];
+)
+
+
+box parse_symbol_decl[] (
+    byte vtype;
+    if [tok_type == TOK_STAR] (
+        open advance[]; // KW star
+        // то-же, что и в stmt
+        word dat: (TOK_STAR << 4) + tok_type;
+        vtype: open __ttok_to_varc[dat];
+        //open printf["TODO: Pointers, now it is only %n\r\n", tok_type];
+    ) else (
+        vtype: open __ttok_to_varc[tok_type];
+    )
+    byte type: vtype;
+    open advance[]; // KW type
+
+    word pool_pos: open add_to_pool[tok_str];
+    open expect[TOK_IDENT];
+    word pool_ptr: open get_pool_ptr[pool_pos];
+
+    if [open has_gsym[pool_ptr] == 1] (
+        _parser_err: 1;
+        open printf["Parser error: duplicate of global var: '%s'\r\n", pool_ptr];
+        open bxc_exit[];
+        ret;
+    )
+
+    // save variable to global area
+    word gid: open get_current_gsym_id[];
+    byte ok: open add_global_sym[pool_ptr];
+    if [ok == 0] (
+        open printf["Parser error: error in create new global var\r\n"];
+        open bxc_exit[];
+    )
+    word off: open data_get_size[];
+    if [type == VAR_BYTE] (
+        open data_put_byte[0];
+    ) else (
+        open data_put_byte[0];
+        open data_put_byte[0];
+    )
+    _sym_offset[gid]: off;
+    _sym_type[gid]: type;
+
+    // parse var init
+    if [tok_type == TOK_COLON] (
+        // регистрация первого объявления глобальной переменной и релокация в _start ф-ии
+        if [glob_init_entry == 0] (
+            glob_init_entry: open emit_get_code_size[];
+        ) else (
+            // патч текущего объявления на предыдущий jmp
+            open patch_jmp[glob_init_tail_jmp];
+        )
+
+        open advance[];
+        open parse_expr[];
+        if [type == VAR_BYTE] (
+            open store_mem_al[off];
+        ) else (
+            open store_mem_ax[off];
+        )
+
+        // переход к следующему объявлению глобальной переменной
+        glob_init_tail_jmp: open emit_jmp_forward[];
+    )
+
+    open expect[TOK_SEMICOLON];
+)

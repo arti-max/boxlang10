@@ -1,0 +1,258 @@
+
+$define IA_NONE 0
+$define IA_REG16 1
+$define IA_REG8 2
+$define IA_IMM 3
+$define IA_MEM 4
+$define IA_GMEM 5
+
+byte[2] op_kind: @zero;
+byte[2] op_reg: @zero;
+word[2] op_imm: @zero;
+byte[2] op_mem_base: @zero;
+byte[6] mnem: @zero;
+
+word[32] _asm_lbl_names: @zero;
+word[32] _asm_lbl_addr: @zero;
+word _asm_lbl_cnt: 0;
+word _ia_num_res: 0;
+
+byte[8] _asmf_arg_kind: @zero;
+sword[8] _asmf_arg_val: @zero;
+
+box iasm_drop_data[] (
+    _asm_lbl_cnt: 0;
+)
+
+box iasm_skip_ws[*byte s, word pos] (
+    while [s[pos] == ' ' || s[pos] == '\t'] (
+        pos:pos+1;
+    )
+    ret pos;
+)
+
+box iasm_read_word[*byte s, word pos, *byte dst] (
+    while [s[pos] != ' ' && open isalpha[s[pos]] == 1] (
+        dst.*: s[pos];
+        pos:pos+1;
+        dst:dst+1;
+    )
+    dst.*: 0x00;
+    ret pos;
+)
+
+box iasm_parse_number[*byte s, word pos] (
+    word res: 0;
+    word neg: 0;
+
+    if [s[pos] == '-'] (
+        neg: 1;
+        pos:pos+1;
+    )
+
+    if [s[pos] == '0' && s[pos+1] == 'x'] (
+        pos:pos+2;
+        while [open isxdigit[s[pos]] == 1] (
+            res: (res << 4) | open hex_val[s[pos]];
+            pos: pos+1;
+        )
+    ) else (
+        while[open isdigit[s[pos]] == 1] (
+            res: res * 10 + (s[pos] - '0');
+            pos: pos+1;
+        )
+    )
+
+    if [neg == 1] (
+        res: 0 - res;
+    )
+    _ia_num_res: res;
+    ret pos;
+)
+
+// ret (BYTE (BOOL))
+box iasm_get_reg[*byte line, word pos, word idx] (
+    byte[3] reg: @zero;
+    reg[0]: line[pos];
+    reg[1]: line[pos+1];
+    reg[2]: 0x0;
+    if [open strcmp[reg, "ax"] == 1] (op_reg[idx]: AX; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "bx"] == 1] (op_reg[idx]: BX; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "cx"] == 1] (op_reg[idx]: CX; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "dx"] == 1] (op_reg[idx]: DX; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "si"] == 1] (op_reg[idx]: SI; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "di"] == 1] (op_reg[idx]: DI; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "sp"] == 1] (op_reg[idx]: SP; op_kind[idx]: IA_REG16; ret 1;)
+    if [open strcmp[reg, "bp"] == 1] (op_reg[idx]: BP; op_kind[idx]: IA_REG16; ret 1;)
+
+    if [open strcmp[reg, "al"] == 1] (op_reg[idx]: AL; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "ah"] == 1] (op_reg[idx]: AH; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "cl"] == 1] (op_reg[idx]: CL; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "ch"] == 1] (op_reg[idx]: CH; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "dl"] == 1] (op_reg[idx]: DL; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "dh"] == 1] (op_reg[idx]: DH; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "bl"] == 1] (op_reg[idx]: BL; op_kind[idx]: IA_REG8; ret 1;)
+    if [open strcmp[reg, "bh"] == 1] (op_reg[idx]: BH; op_kind[idx]: IA_REG8; ret 1;)
+
+    ret 0;
+)
+
+box iasm_parse_op[*byte line, word pos, word idx] (
+    op_imm[idx]: 0;
+    op_reg[idx]: 0;
+    op_kind[idx]: IA_NONE;
+    if [line[pos] == '%'] (
+        byte arg_idx: line[pos + 1] - '0';
+        op_kind[idx]: _asmf_arg_kind[arg_idx];
+        op_imm[idx]: _asmf_arg_val[arg_idx];
+        if [_asmf_arg_kind[arg_idx] == IA_MEM] (
+            op_mem_base[idx]: 0x6; // [bp+disp]
+        ) else if [_asmf_arg_kind[arg_idx] == IA_GMEM] (
+            op_kind[idx]: IA_MEM;
+            op_mem_base[idx]: 0xFF; // [global]
+        )
+        ret pos+2;
+    )
+    if [line[pos] == '['] (
+        pos: open iasm_skip_ws[line, pos + 1];
+        op_kind[idx]: IA_MEM;
+        op_mem_base[idx]: 0xFF;
+        op_imm[idx]: 0;
+
+        byte r1: 0xFF;
+        byte r2: 0xFF;
+
+        if [open isalpha[line[pos]] == 1] (
+            if [open iasm_get_reg[line, pos, idx] == 1 && op_kind[idx] == IA_REG16] (
+                r1: op_reg[idx];
+                op_kind[idx]: IA_MEM;
+                pos: open iasm_skip_ws[line, pos + 2];
+            ) else (
+                open printf["IASM error: invalid base register in []\r\n"];
+                open bxc_exit[];
+            )
+        )
+
+        while [line[pos] != ']' && line[pos] != 0] (
+            byte sign: 1;
+            if [line[pos] == '+'] (
+                pos: open iasm_skip_ws[line, pos + 1];
+            ) else if [line[pos] == '-'] (
+                sign: 0;
+                pos: open iasm_skip_ws[line, pos + 1];
+            )
+
+            if [open isalpha[line[pos]] == 1] (
+                if [open iasm_get_reg[line, pos, idx] == 1 && op_kind[idx] == IA_REG16] (
+                    r2: op_reg[idx];
+                    op_kind[idx]: IA_MEM;
+                    pos: open iasm_skip_ws[line, pos + 2];
+                ) else (
+                    open printf["IASM error: invalid index register in []\r\n"];
+                    open bxc_exit[];
+                )
+            ) else if [open isdigit[line[pos]] == 1] (
+                pos: open iasm_parse_number[line, pos];
+                if [sign == 1] (
+                    op_imm[idx]: op_imm[idx] + _ia_num_res;
+                ) else (
+                    op_imm[idx]: op_imm[idx] - _ia_num_res;
+                )
+                pos: open iasm_skip_ws[line, pos];
+            ) else (
+                open printf["IASM error: unexpected char in []\r\n"];
+                open bxc_exit[];
+            )
+        )
+
+        if [line[pos] != ']'] (
+            open printf["IASM error: expected ']'\r\n"];
+            open bxc_exit[];
+        )
+
+        if [r1 == 0xFF && r2 == 0xFF] (
+            op_mem_base[idx]: 0xFF;
+        ) 
+        else if [r1 == BX && r2 == 0xFF] ( op_mem_base[idx]: 7; )
+        else if [r1 == BP && r2 == 0xFF] ( op_mem_base[idx]: 6; )
+        else if [r1 == DI && r2 == 0xFF] ( op_mem_base[idx]: 5; )
+        else if [r1 == SI && r2 == 0xFF] ( op_mem_base[idx]: 4; )
+        else if [(r1 == BX && r2 == SI) || (r1 == SI && r2 == BX)] ( op_mem_base[idx]: 0; )
+        else if [(r1 == BX && r2 == DI) || (r1 == DI && r2 == BX)] ( op_mem_base[idx]: 1; )
+        else if [(r1 == BP && r2 == SI) || (r1 == SI && r2 == BP)] ( op_mem_base[idx]: 2; )
+        else if [(r1 == BP && r2 == DI) || (r1 == DI && r2 == BP)] ( op_mem_base[idx]: 3; )
+        else (
+            open printf["IASM error: invalid register combination in []\r\n"];
+            open bxc_exit[];
+        )
+
+        ret pos + 1;
+    ) else if [open isdigit[line[pos]] == 1 || line[pos] == '-'] (
+        pos: open iasm_parse_number[line, pos];
+        op_kind[idx]: IA_IMM;
+        op_imm[idx]: _ia_num_res;
+        ret pos;
+    ) else (
+        open iasm_get_reg[line, pos, idx];
+        if [op_kind[idx] == IA_NONE] (
+            // TODO: label
+        )
+        ret pos+2;
+    )
+)
+
+box iasm_process[*byte line] (
+    open strlower[line];
+    word pos: 0;
+    pos: open iasm_skip_ws[line, pos];
+    pos: open iasm_read_word[line, pos, mnem];
+    if [line[pos] == ':'] (
+        // TODO: label
+        ret;
+    )
+    pos: open iasm_skip_ws[line, pos];
+    op_kind[0]: IA_NONE;
+    op_kind[1]: IA_NONE;
+    if [line[pos] != 0] (
+        pos: open iasm_parse_op[line, pos, 0];
+        pos: open iasm_skip_ws[line, pos];
+        if [line[pos] == ','] (
+            pos:pos+1;
+            pos: open iasm_skip_ws[line, pos];
+            pos: open iasm_parse_op[line, pos, 1];
+        )
+    )
+
+    // NO OPS
+    if [open strcmp[mnem, "ret"] == 1] (open retn[]; ret;)
+    if [open strcmp[mnem, "retf"] == 1] (open retf[]; ret;)
+    if [open strcmp[mnem, "popa"] == 1] (open popa[]; ret;)
+    if [open strcmp[mnem, "pusha"] == 1] (open pusha[]; ret;)
+
+    // ONE OP
+    if [open strcmp[mnem, "int"] == 1 && op_kind[0] == IA_IMM && op_kind[1] == IA_NONE] ( open int_[op_imm[0]]; ret;)
+    if [open strcmp[mnem, "pop"] == 1 && op_kind[0] == IA_REG16 && op_kind[1] == IA_NONE] ( open pop16[op_reg[0]]; ret;)
+    if [open strcmp[mnem, "push"] == 1 && op_kind[0] == IA_REG16 && op_kind[1] == IA_NONE] ( open push16[op_reg[0]]; ret;)
+
+    // TWO OPS
+    if [open strcmp[mnem, "mov"] == 1] (
+        if [op_kind[0] == IA_REG16 && op_kind[1] == IA_REG16] ( open mov16_reg[op_reg[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG16 && op_kind[1] == IA_IMM] ( open mov16_imm[op_reg[0], op_imm[1]]; ret;)
+        if [op_kind[0] == IA_REG8 && op_kind[1] == IA_REG8] ( open mov8_reg[op_reg[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG8 && op_kind[1] == IA_IMM] ( open mov8_imm[op_reg[0], op_imm[1]]; ret;)
+        if [op_kind[0] == IA_MEM && op_kind[1] == IA_REG16] ( open mov_mem_reg16[op_mem_base[0], op_imm[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG16 && op_kind[1] == IA_MEM] ( open mov_reg16_mem[op_reg[0], op_mem_base[1], op_imm[1]]; ret;)
+        if [op_kind[0] == IA_MEM && op_kind[1] == IA_REG8] ( open mov_mem_reg8[op_mem_base[0], op_imm[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG8 && op_kind[1] == IA_MEM] ( open mov_reg8_mem[op_reg[0], op_mem_base[1], op_imm[1]]; ret;)
+    )
+
+    if [open strcmp[mnem, "add"] == 1] (
+        if [op_kind[0] == IA_REG16 && op_kind[1] == IA_REG16] ( open add16_reg[op_reg[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG16 && op_kind[1] == IA_IMM] ( open add16_imm[op_reg[0], op_imm[1]]; ret;)
+        if [op_kind[0] == IA_REG8 && op_kind[1] == IA_REG8] ( open add8_reg[op_reg[0], op_reg[1]]; ret;)
+        if [op_kind[0] == IA_REG8 && op_kind[1] == IA_IMM] ( open add8_imm[op_reg[0], op_imm[1]]; ret;)
+    )
+
+    open printf["IASM error: unsupported instruction: '%s' (%n, %n)\r\n", mnem, op_kind[0], op_kind[1]];
+    open bxc_exit[];
+)

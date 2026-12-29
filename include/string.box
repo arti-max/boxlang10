@@ -1,0 +1,31 @@
+box strlen[*byte s] (
+    word c: 0;
+    while [s.* != 0] (
+        c:c+1;
+        s:s+1;
+    )
+    ret c;
+)
+
+// 0 - if error
+box strcmp[*byte s1, *byte s2] (
+
+    while [s1.* != 0 && s2.* != 0] (
+        if [s1.* != s2.*] (
+            ret 0;
+        )
+        s1:s1+1;
+        s2:s2+1;
+        if [s1.* == 0 && s2.* == 0] ( ret 1; )
+    )
+    ret 0;
+)
+
+box strcpy[*byte src, *byte dst] (
+    while [src.* != 0] (
+        dst.*: src.*;
+        dst:dst+1;
+        src:src+1;
+    )
+    dst.*: 0;
+)

@@ -1,0 +1,190 @@
+// High Level Libray for file managment
+$incl <pros/fs.box>
+
+$define FILE_EOF 0xFFEF
+$define FILE_READ_ERR 0xFFED
+$define FILE_UNGET_ERR 0xFFDE
+
+byte[16] _f_token_buf;
+
+byte[512] _f_io_cache;
+word _f_io_cache_idx: 0;
+
+byte[512] _f_read_cache;
+word _f_read_cache_idx: 0;
+word _f_read_cache_len: 0;
+word _f_read_cur_handle: 0;
+word _f_read_seek_pos: 0; // pos * 512
+
+word FILE_HAS_ERROR: 0;
+
+box _file_goto_root[] (
+    while [open fs_go_parent[] == 0] (
+    )
+)
+
+box _file_navigate[string path] (
+    word p: path;
+
+    byte c0: p[0];
+    byte c1: p[1];
+    if [c1 == ':'] (
+        open fs_change_drive[c0];
+        p: p + 2;
+    )
+
+    if [p[0] == '/' || p[0] == '\\'] (
+        open _file_goto_root[];
+        p: p + 1;
+    )
+
+    while [1] (
+        word i: 0;
+        while [p[i] != 0 && p[i] != '/' && p[i] != '\\'] (
+            i: i + 1;
+        )
+
+        if [p[i] == 0] (
+            ret p;
+        )
+
+        word k: 0;
+        while [k < i && k < 12] (
+            _f_token_buf[k]: p[k];
+            k: k + 1;
+        )
+        _f_token_buf[k]: 0;
+
+        byte err: open fs_change_dir[_f_token_buf];
+        if [err != 0] (
+            ret 0; // Folder not fnd
+        )
+
+        p: p + i + 1;
+    )
+
+    ret 0;
+)
+
+box fcreate[string path] (
+    open fs_push_current_dir[];
+
+    word fname: open _file_navigate[path];
+    if [fname == 0] (
+        open fs_pop_current_dir[];
+        ret 0;
+    )
+
+    open fs_create_empty[fname];
+
+    word flsize: 0;
+    word fhsize: 0;
+    word handle: open fs_stream_open[fname, &flsize, &fhsize];
+
+    open fs_pop_current_dir[];
+
+    ret handle;
+)
+
+box fopen[string path] (
+    open fs_push_current_dir[];
+
+    word fname: open _file_navigate[path];
+    if [fname == 0] (
+        open fs_pop_current_dir[];
+        ret 0;
+    )
+
+    word flsize: 0;
+    word fhsize: 0;
+    word handle: open fs_stream_open[fname, &flsize, &fhsize];
+
+    open fs_pop_current_dir[];
+
+    ret handle;
+)
+
+box fopens[string path] (
+    
+)
+
+box fwrite[word handle, *byte buf, word count] (
+    if [handle == 0 || count == 0] (ret 0;)
+    ret open fs_stream_write[handle, buf, count];
+)
+
+box fread[word handle, *byte buf, word count] (
+    if [handle == 0 || count == 0] (ret 0;)
+    ret open fs_stream_read[handle, buf, count];
+)
+
+box fseek[word handle, word pos] (
+    if [handle == 0] (ret 0xFFFF;)
+    _f_read_cache_idx: 0;
+    _f_read_cache_len: 0;
+    ret open fs_stream_seek[handle, pos, 0];
+)
+
+box fputc[word handle, byte c] (
+    _f_io_cache[_f_io_cache_idx]: c;
+    _f_io_cache_idx:_f_io_cache_idx+1;
+)
+
+// ret (WORD)
+box fgetc[word handle] (
+    if [_f_read_cache_idx == _f_read_cache_len || _f_read_cur_handle != handle] (
+        sword size: open fread[handle, _f_read_cache, 512];
+        if [size < 0] (
+            FILE_HAS_ERROR: 1;
+            ret FILE_READ_ERR;
+        )
+        if [size == 0] (
+            ret FILE_EOF;
+        )
+        _f_read_seek_pos:_f_read_seek_pos+1;
+        if [_f_read_cur_handle != handle] (_f_read_seek_pos: 0;)
+        _f_read_cache_idx: 0;
+        _f_read_cache_len: size;
+        _f_read_cur_handle: handle;
+    )
+    byte c: _f_read_cache[_f_read_cache_idx];
+    _f_read_cache_idx:_f_read_cache_idx+1;
+    ret c;
+)
+
+// ret (WORD)
+box fungetc[word handle] (
+    if [_f_read_cache_idx == 0] (
+        if [_f_read_cache_len == 0 || _f_read_seek_pos == 0] ( ret FILE_UNGET_ERR; )
+        _f_read_cache_len: 0;
+        open fseek[handle, (_f_read_seek_pos-1)*512];
+        sword size: open fread[handle, _f_read_cache, 512];
+        if [size < 0] (
+            ret FILE_READ_ERR;
+        )
+        if [size == 0] (
+            ret FILE_EOF;
+        )
+        _f_read_cache_idx: size-1;
+        ret _f_read_cache[_f_read_cache_idx];
+    )
+    _f_read_cache_idx:_f_read_cache_idx-1;
+    ret _f_read_cache[_f_read_cache_idx];
+)
+
+box fflush[word handle] (
+    open fwrite[handle, _f_io_cache, _f_io_cache_idx];
+    _f_io_cache_idx: 0;
+)
+
+box fclose[word handle] (
+    if [handle == 0] (ret 0;)
+    ret open fs_stream_close[handle];
+)
+
+// ret (BYTE)
+box fgeterr[] (
+    byte e: FILE_HAS_ERROR;
+    FILE_HAS_ERROR: 0;
+    ret e;
+)

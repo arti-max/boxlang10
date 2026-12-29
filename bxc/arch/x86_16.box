@@ -1,0 +1,556 @@
+$incl <file.box>
+
+// 16 bit:
+$define AX 0
+$define CX 1
+$define DX 2
+$define BX 3
+$define SP 4
+$define BP 5
+$define SI 6
+$define DI 7
+// 8 bit:
+$define AL 0
+$define CL 1
+$define DL 2
+$define BL 3
+$define AH 4
+$define CH 5
+$define DH 6
+$define BH 7
+
+$define MAX_RELOCS 1024
+$define MAX_CODE_BUFFER_SIZE 2048
+
+byte[MAX_CODE_BUFFER_SIZE] code_buff: @zero;
+word buf_idx: 0;
+word file_flushed_bytes: 0;
+word out_file_handle: 0;
+
+word[MAX_RELOCS] reloc_pathces: @zero;
+word reloc_cnt: 0;
+
+byte[512] data_buff: @zero;
+word data_idx: 0;
+word data_total_size: 0;
+word data_tmp_handle: 0;
+
+box emit_get_code_size[];
+
+byte[2] _patch_tmp_buf: @zero;
+
+box emit_patch_word[word patch_pos, word val] (
+    // address in buffer:
+    if [patch_pos >= file_flushed_bytes] (
+        word idx: patch_pos - file_flushed_bytes;
+        code_buff[idx]: val & 0xFF;
+        code_buff[idx+1]: (val >> 8) & 0xFF;
+        ret 0;
+    )
+    // address in file:
+    if [out_file_handle != 0] (
+        word cur_pos: file_flushed_bytes;
+
+        open fseek[out_file_handle, patch_pos];
+
+        _patch_tmp_buf[0]: val & 0xFF;
+        _patch_tmp_buf[1]: (val >> 8) & 0xFF;
+        open fwrite[out_file_handle, _patch_tmp_buf, 2];
+
+        open fseek[out_file_handle, cur_pos];
+    )
+    ret 0;
+)
+
+box emit_read_word[word patch_pos] (
+    // if in buffer:
+    if [patch_pos >= file_flushed_bytes] (
+        word idx: patch_pos - file_flushed_bytes;
+        ret (code_buff[idx] & 0xFF) | ((code_buff[idx + 1] & 0xFF) << 8);
+    )
+
+    // in file:
+    if [out_file_handle != 0] (
+        word cur_pos: file_flushed_bytes;
+        
+        open fseek[out_file_handle, patch_pos];
+        open fread[out_file_handle, _patch_tmp_buf, 2];
+        open fseek[out_file_handle, cur_pos];
+
+        ret (_patch_tmp_buf[0] & 0xFF) | ((_patch_tmp_buf[1] & 0xFF) << 8);
+    )
+    ret 0;
+)
+
+box add_reloc[] (
+    if [reloc_cnt < MAX_RELOCS] (
+        reloc_pathces[reloc_cnt]: open emit_get_code_size[];
+        reloc_cnt:reloc_cnt+1;
+    )
+)
+
+box apply_relocs[word base_addr] (
+    word i: 0;
+    while [i < reloc_cnt] (
+        word pos: reloc_pathces[i];
+
+        word old_val: open emit_read_word[pos];
+        word new_val: old_val + base_addr;
+
+        open emit_patch_word[pos, new_val];
+
+        i:i+1;
+    )
+    reloc_cnt: 0;
+)
+
+// ret (BYTE (BOOL))
+box emit_set_output_handle[string filename] (
+    word h: open fcreate[filename];
+    if [h == 0] (
+        open printf["Error: file save error!\r\n"];
+        ret 1;
+    )
+    out_file_handle: h;
+    buf_idx: 0;
+    file_flushed_bytes: 0;
+    // data handle:
+    word d: open fcreate["_data.tmp"];
+    if [h == 0] (
+        open printf["Error: file data temp error!\r\n"];
+        ret 1;
+    )
+    data_idx: 0;
+    data_total_size: 0;
+    data_tmp_handle: d;
+)
+
+box emit_flush[] (
+    if [out_file_handle != 0 && buf_idx > 0] (
+        open fwrite[out_file_handle, code_buff, buf_idx];
+        file_flushed_bytes: file_flushed_bytes + buf_idx;
+        buf_idx: 0;
+    )
+)
+
+box buf_put_byte[byte b] (
+    if [buf_idx >= 2048] (
+        open emit_flush[];
+    )
+    code_buff[buf_idx]: b;
+    buf_idx:buf_idx+1;
+)
+
+box buf_put_word[word w] (
+    open buf_put_byte[w & 0xFF];
+    open buf_put_byte[(w >> 8) & 0xFF];
+)
+
+box data_put_byte[byte b] (
+    if [data_idx >= 512] (
+        open fwrite[data_tmp_handle, data_buff, data_idx];
+        data_total_size: data_total_size + data_idx;
+        data_idx: 0;
+    )
+    data_buff[data_idx]: b;
+    data_idx:data_idx+1;
+)
+
+box data_put_bytes[*byte src, word len] (
+    word i: 0;
+    while [i < len] (
+        open data_put_byte[src[i]];
+        i:i+1;
+    )
+)
+
+// ret (WORD)
+box data_get_size[] (
+    ret data_total_size + data_idx;
+)
+
+// ret (BYTE)
+box make_modrm[byte mod, byte reg, byte rm] (
+    ret (((mod & 3) << 6) | ((reg & 7) << 3) | (rm & 7));
+)
+
+// ret (WORD)
+box emit_get_code_size[] (
+    ret file_flushed_bytes + buf_idx;
+)
+
+box save_to_file[] (
+    word code_end: open emit_get_code_size[];
+    open apply_relocs[open get_data_addr[code_end]];
+
+    open printf[" code_end=%n\r\n", code_end];
+
+    if [buf_idx > 0] (
+        open fwrite[out_file_handle, code_buff, buf_idx];
+        file_flushed_bytes: file_flushed_bytes + buf_idx;
+        buf_idx: 0;
+    )
+    if [data_idx > 0] (
+        open fwrite[data_tmp_handle, data_buff, data_idx];
+        data_total_size: data_total_size + data_idx;
+        data_idx: 0;
+    )
+
+    if [data_total_size > 0] (
+        open fseek[data_tmp_handle, 0];
+        word rem: data_total_size;
+        while [rem > 0] (
+            word chunk: 512;
+            if [rem < 512] (chunk: rem; )
+            open fread[data_tmp_handle, data_buff, chunk];
+            open fwrite[out_file_handle, data_buff, chunk];
+            rem: rem - chunk;
+        )
+    )
+
+    open fclose[out_file_handle];
+    open fclose[data_tmp_handle];
+    open fs_remove_file["_data.tmp"];
+)
+
+// instructions:
+
+// mov reg8, imm8
+box mov8_imm[byte reg, byte imm] (
+    open buf_put_byte[0xB0 + reg];
+    open buf_put_byte[imm];
+)
+
+// mov reg16, imm16
+box mov16_imm[byte reg, word imm] (
+    open buf_put_byte[0xB8 + reg];
+    open buf_put_word[imm];
+)
+
+// mov reg16, reg16
+box mov16_reg[byte dst, byte src] (
+    open buf_put_byte[0x89];
+    open buf_put_byte[open make_modrm[0x3, src, dst]];
+)
+
+// mov reg8, reg8
+box mov8_reg[byte dst, byte src] (
+    open buf_put_byte[0x88];
+    open buf_put_byte[open make_modrm[0x3, src, dst]];
+)
+
+box add16_imm[byte dst, word imm] (
+    open buf_put_byte[0x81];
+    open buf_put_byte[open make_modrm[0x3, 0, dst]];
+    open buf_put_word[imm];
+)
+
+box add16_reg[byte dst, byte src] (
+    open buf_put_byte[0x01];
+    open buf_put_byte[open make_modrm[0x3, src, dst]];
+)
+
+box add8_imm[byte dst, word imm] (
+    open buf_put_byte[0x80];
+    open buf_put_byte[open make_modrm[0x3, 0, dst]];
+    open buf_put_word[imm];
+)
+
+box add8_reg[byte dst, byte src] (
+    open buf_put_byte[0x00];
+    open buf_put_byte[open make_modrm[0x3, src, dst]];
+)
+
+box neg_ax[] (
+    open buf_put_byte[0xF7];
+    open buf_put_byte[open make_modrm[0x3, 3, AX]];
+)
+
+box push_bp[] (
+    open buf_put_byte[0x55];
+)
+
+box pop_bp[] (
+    open buf_put_byte[0x5D];
+)
+
+box push16[byte reg] (
+    open buf_put_byte[0x50 + reg];
+)
+
+box pop16[byte reg] (
+    open buf_put_byte[0x58 + reg];
+)
+
+box pusha[] (
+    open buf_put_byte[0x60];
+)
+
+box popa[] (
+    open buf_put_byte[0x61];
+)
+
+box mul_bx[] (
+    open buf_put_byte[0xF7];
+    open buf_put_byte[open make_modrm[0x3, 4, BX]];
+)
+
+box div_bx[] (
+    open buf_put_byte[0xF7];
+    open buf_put_byte[open make_modrm[0x3, 6, BX]];
+)
+
+box add_ax_bx[] (
+    open buf_put_byte[0x01];
+    open buf_put_byte[open make_modrm[0x3, BX, AX]];
+)
+
+box sub_ax_bx[] (
+    open buf_put_byte[0x29];
+    open buf_put_byte[open make_modrm[0x3, BX, AX]];
+)
+
+box xor16_reg[byte dst, byte src] (
+    open buf_put_byte[0x31];
+    open buf_put_byte[open make_modrm[0x3, src, dst]];
+)
+
+// mov ax, [addr]
+box load_ax_mem[word addr] (
+    open buf_put_byte[0xA1];
+    open add_reloc[];
+    open buf_put_word[addr];
+)
+
+// mov [addr], ax
+box store_mem_ax[word addr] (
+    open buf_put_byte[0xA3];
+    open add_reloc[];
+    open buf_put_word[addr];
+)
+
+// mov ax, [addr]
+box load_al_mem[word addr] (
+    open buf_put_byte[0xA0];
+    open add_reloc[];
+    open buf_put_word[addr];
+)
+
+// mov [addr], al
+box store_mem_al[word addr] (
+    open buf_put_byte[0xA2];
+    open add_reloc[];
+    open buf_put_word[addr];
+)
+
+// mov bx, [addr]
+box load_bx_mem[word addr] (
+    open buf_put_byte[0x8B];
+    open buf_put_byte[open make_modrm[0x0, BX, 0x6]];
+    open add_reloc[];
+    open buf_put_word[addr];
+)
+
+
+box load_al_bp[sword disp] (
+    open buf_put_byte[0x8A];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, AL, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, AL, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+box load_ax_bp[sword disp] (
+    open buf_put_byte[0x8B];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, AX, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, AX, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+box load_bx_bp[sword disp] (
+    open buf_put_byte[0x8B];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, BX, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, BX, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+box store_al_bp[sword disp] (
+    open buf_put_byte[0x88];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, AL, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, AL, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+
+box store_ax_bp[sword disp] (
+    open buf_put_byte[0x89];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, AX, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, AX, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+box lea_ax_bp[sword disp] (
+    open buf_put_byte[0x8D];
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[0x1, AX, 0x6]];
+        open buf_put_byte[disp];
+    ) else (
+        open buf_put_byte[open make_modrm[0x2, AX, 0x6]];
+        open buf_put_word[disp];
+    )
+)
+
+box add_sp_imm[word imm] (
+    if [imm == 0] (ret;)
+    if [imm <= 127] (
+        open buf_put_byte[0x83];
+        open buf_put_byte[open make_modrm[0x3, 0, SP]];
+        open buf_put_byte[imm];
+    ) else (
+        open add16_imm[SP, imm];
+    )
+)
+
+// ret (WORD)
+box emit_sub_sp_imm_placeholder[] (
+    open buf_put_byte[0x81];
+    open buf_put_byte[open make_modrm[0x3, 5, SP]];
+    word patch: open emit_get_code_size[];
+    open buf_put_word[0x0000];
+    ret patch;
+)
+
+box patch_sub_sp[word patch, word bytes] (
+    open emit_patch_word[patch, bytes];
+)
+
+// int <ivt code>
+box int_[byte vec] (
+    open buf_put_byte[0xCD];
+    open buf_put_byte[vec];
+)
+
+// return near
+box retn[] (
+    open buf_put_byte[0xC3];
+)
+
+// return far
+box retf[] (
+    open buf_put_byte[0xCB];
+)
+
+// return near and clear stack
+box retn_imm16[word n] (
+    open buf_put_byte[0xC2];
+    open buf_put_word[n];
+)
+
+// ret (WORD)
+box emit_jmp_forward[] (
+    open buf_put_byte[0xE9];
+    word patch_pos: open emit_get_code_size[];
+    open buf_put_word[0x0000];
+    ret patch_pos;
+)
+
+box patch_jmp[word patch_pos] (
+    word target: open emit_get_code_size[];
+    sword rel: target - (patch_pos + 2);
+    open emit_patch_word[patch_pos, rel];
+)
+
+// просто patch_jmp, но с ручным указанием адреса нужного
+box patch_jmp_[word patch_pos, word target] (
+    sword rel: target - (patch_pos + 2);
+    open emit_patch_word[patch_pos, rel];
+)
+
+// rm:
+// 0 - [BX+SI]
+// 1 - [BX+DI]
+// 2 - [BP+SI]
+// 3 - [BP+DI]
+// 4 - [SI]
+// 5 - [DI]
+// 6 - [disp16]
+// 7 - [BX]
+box emit_mem_modrm[byte reg, byte rm, sword disp] (
+    if [rm == 0xFF] (
+        open buf_put_byte[open make_modrm[0, reg, 6]];
+        open add_reloc[];
+        open buf_put_word[disp];
+        ret;
+    )
+    if [disp == 0 && rm != 6] (
+        open buf_put_byte[open make_modrm[0, reg, rm]];
+        ret;
+    )
+    if [disp >= -128 && disp <= 127] (
+        open buf_put_byte[open make_modrm[1, reg, rm]];
+        open buf_put_byte[disp & 0xFF];
+        ret;
+    )
+
+    open buf_put_byte[open make_modrm[2, reg, rm]];
+    open buf_put_word[disp];
+)
+
+box mov_mem_reg16[byte rm, sword disp, byte src] (
+    open buf_put_byte[0x89];
+    open emit_mem_modrm[src, rm, disp];
+)
+
+box mov_reg16_mem[byte dst, byte rm, sword disp] (
+    open buf_put_byte[0x8B];
+    open emit_mem_modrm[dst, rm, disp];
+)
+
+box mov_mem_reg8[byte rm, sword disp, byte src] (
+    open buf_put_byte[0x88];
+    open emit_mem_modrm[src, rm, disp];
+)
+
+box mov_reg8_mem[byte dst, byte rm, sword disp] (
+    open buf_put_byte[0x8A];
+    open emit_mem_modrm[dst, rm, disp];
+)
+
+box call_rel[word off] (
+    open buf_put_byte[0xE8];
+    word curip: open emit_get_code_size[] + 2;
+    sword rel: off - curip;
+    open buf_put_word[rel];
+)
+
+box emit_call_forward[] (
+    open buf_put_byte[0xE8];
+    word patch_pos: open emit_get_code_size[];
+    open buf_put_word[0x0000];
+    ret patch_pos;
+)
+
+box sub_sp_imm[word imm] (
+    open buf_put_byte[0x81];
+    open buf_put_byte[open make_modrm[0x3, 5, SP]];
+    open buf_put_word[imm];
+)

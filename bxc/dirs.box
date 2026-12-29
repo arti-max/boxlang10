@@ -1,0 +1,24 @@
+$incl <string.box>
+
+$define MAX_DIRECTIVES 2048
+
+*word[MAX_DIRECTIVES] directives: @zero;
+word dirs_last_idx: 0;
+
+// ret: (VOID)
+box add_define[string s] (
+    directives[dirs_last_idx]: s;
+    dirs_last_idx:dirs_last_idx+1;
+)
+
+// ret: (WORD)
+box find_define[string s] (
+    word i: 0;
+    while [i < dirs_last_idx] (
+        if [open strcmp[directives[i], s] == 1] (
+            ret directives[i];
+        )
+        i:i+1;
+    )
+    ret -1;
+)

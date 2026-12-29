@@ -1,0 +1,151 @@
+box parse_expr[];
+box parse_box_call[];
+
+byte _open_expr: 0;
+
+$incl "syms.box"
+
+box parse_ptr_deref[byte type] (
+    open advance[];
+    open expect[TOK_STAR];
+    open mov16_reg[BX, AX];
+    if [type == VAR_PBYTE] (
+        open xor16_reg[AX, AX];
+    	open mov_reg8_mem[AL, 7, 0];
+    ) else (
+       open mov_reg16_mem[AX, 7, 0];
+    )
+)
+
+// load value to ax
+box parse_factor[] (
+    if [tok_type == TOK_NUM] (
+        if [tok_val == 0] (
+            open xor16_reg[AX, AX];
+        ) else (
+            open mov16_imm[AX, tok_val];
+        )
+        open advance[];
+    ) else if [tok_type == TOK_MINUS] (
+        open advance[];
+        open parse_factor[];
+        open neg_ax[];
+    ) else if [tok_type == TOK_AMP] ( // get addr of var
+        open advance[]; // kw amp
+        word pool_pos: open add_to_pool[tok_str];
+        open expect[TOK_IDENT]; // var name
+        word pool_ptr: open get_pool_ptr[pool_pos];
+        if [open has_local[pool_ptr] == 1] ( // local variable
+            word _loc_idx: open get_local_id[pool_ptr];
+            byte type: _loc_types[_loc_idx];
+            sword off: _loc_bp_off[_loc_idx];
+            open lea_ax_bp[off];
+        ) else if [open has_gsym[pool_ptr] == 1] ( // global variable
+            word gid: open find_gsym[pool_ptr];
+            byte type: _sym_type[gid];
+            word off: _sym_offset[gid];
+            open buf_put_byte[0xB8+AX];
+            open add_reloc[];
+            open buf_put_word[off];
+        ) else (
+            open printf["Cannot take address of undefined variable '%s'\r\n", pool_ptr];
+            open bxc_exit[];
+        )
+    ) else if [tok_type == TOK_IDENT] ( // variable
+        word pool_pos: open add_to_pool[tok_str];
+        word pool_ptr: open get_pool_ptr[pool_pos];
+        byte type;
+        if [open has_local[pool_ptr] == 1] (
+            word _loc_idx: open get_local_id[pool_ptr];
+            type: _loc_types[_loc_idx];
+            sword off: _loc_bp_off[_loc_idx];
+            if [type == VAR_BYTE] ( // только для BYTE; WORD, указатели и т.д. в ax
+                open xor16_reg[AX, AX];
+                open load_al_bp[off];
+            ) else (
+                open load_ax_bp[off];
+            )
+        ) else if [open has_gsym[pool_ptr] == 1] (
+            word gid: open find_gsym[pool_ptr];
+            type: _sym_type[gid];
+            word goff: _sym_offset[gid];
+            if [type == VAR_BYTE] ( // только для BYTE; WORD, указатели и т.д. в ax
+                open xor16_reg[AX, AX];
+                open load_al_mem[goff];
+            ) else (
+                open load_ax_mem[goff];
+            )
+        ) else (
+            open printf["Parser error: (factor) unknown variable '%s'\r\n", pool_ptr];
+            open bxc_exit[];
+        )        
+        open advance[]; // kw ident
+        if [tok_type == TOK_DOT] (
+            open parse_ptr_deref[type];
+        )
+    ) else if [tok_type == TOK_LPAREN] (
+        open advance[];
+        open parse_expr[];
+        open expect[TOK_RPAREN];
+    ) else if [tok_type == TOK_STR] (
+        // делается регистрация строки в data секции + релокация в коде 
+        // на адрес+offset (в bin это 8000+off, в ple это DS+off)
+        word s_off: open data_get_size[];
+        open data_put_bytes[tok_str, open strlen[tok_str]];
+        open data_put_byte[0x00];
+        open buf_put_byte[0xB8 + AX];
+        open add_reloc[];
+        open buf_put_word[s_off];
+        open printf["STR off=%n\r\n", s_off];
+        open advance[];
+    ) else if [tok_type == TOK_KW_OPEN] (
+        _open_expr: 1;
+        open parse_box_call[];
+    ) else (
+        _parser_err: 1;
+        open printf["Parser error: unexcepted token in factor '%n'\r\n", tok_type];
+        open bxc_exit[];
+    )
+)
+
+// *, /, %
+box parse_term[] (
+    open parse_factor[];
+    word op: 0;
+    while [tok_type == TOK_STAR || tok_type == TOK_SLASH || tok_type == TOK_PERCENT] (
+        op: tok_type;
+        open advance[];
+        open push16[AX];
+        open parse_factor[];
+        open mov16_reg[BX, AX];
+        open pop16[AX];
+        if [op == TOK_STAR] (
+            open mul_bx[];
+        ) else if [op == TOK_SLASH] (
+            open div_bx[];
+        ) else if [op == TOK_PERCENT] (
+            open xor16_reg[DX, DX];
+            open div_bx[];
+            open mov16_reg[AX, DX];
+        )
+    )
+)
+
+// +, -
+box parse_expr[] (
+    open parse_term[];
+    word op: 0;
+    while [tok_type == TOK_PLUS || tok_type == TOK_MINUS] (
+        op: tok_type;
+        open advance[];
+        open push16[AX];
+        open parse_term[];
+        open mov16_reg[BX, AX];
+        open pop16[AX];
+        if [op == TOK_PLUS] (
+            open add_ax_bx[];
+        ) else if [op == TOK_MINUS] (
+            open sub_ax_bx[];
+        )
+    )
+)

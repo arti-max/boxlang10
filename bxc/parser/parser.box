@@ -1,0 +1,95 @@
+box advance[];
+box match[word tok];
+box expect[word type];
+box is_type_token[word tok];
+
+$define VAR_BYTE 100
+$define VAR_WORD 101
+$define VAR_SWORD 102
+$define VAR_PBYTE 103
+$define VAR_PWORD 104
+
+word src_handle: 0;
+byte[8] handles: @zero;
+word _parser_err: 0;
+
+word init_jmp; // jmp to _start 
+word global_jmp; // jmp to start globals
+
+// ret (BYTE)
+box __ttok_to_varc[word tok] (
+    if [tok == TOK_KW_BYTE] (ret VAR_BYTE;)
+    if [tok == TOK_KW_WORD] (ret VAR_WORD;)
+    if [tok == TOK_KW_SWORD] (ret VAR_SWORD;)
+    word isptr: tok >> 4;
+    word type: tok & 0xF;
+    if [isptr == TOK_STAR] (
+    	if [type == TOK_KW_BYTE] (ret VAR_PBYTE;)
+    	if [type == TOK_KW_WORD] (ret VAR_PWORD;)
+    )
+)
+
+$incl "func.box"
+$incl "expr.box"
+$incl "stmt.box"
+$incl "syms.box"
+
+// ret (WORD (TOKEN))
+box advance[] (
+    open next_token[handles[src_handle]];
+    ret tok_type;
+)
+
+// ret (BYTE (BOOL))
+box match[word tok] (
+    if [tok_type == tok] (ret 1;)
+    ret 0;
+)
+
+// ret (WORD)
+box expect[word type] (
+    if [tok_type != type] (
+        _parser_err: 1;
+        open printf["Parser error: expected token %n, but got %n\r\n", type, tok_type];
+        open bxc_exit[];
+        ret -1;
+    )
+    open advance[];
+)
+
+// ret (BYTE (BOOL))
+box is_type_token[word tok] (
+    if [tok == TOK_KW_BYTE] (ret 1;)
+    if [tok == TOK_KW_WORD] (ret 1;)
+    if [tok == TOK_KW_SWORD] (ret 1;)
+    if [tok == TOK_KW_STR] (ret 1;)
+    if [tok == TOK_STAR] (ret 1;)
+    ret 0;
+)
+
+// ret (BYTE (BOOL))
+box parse[word handle] (
+    handles[0]: handle;
+    src_handle: 0;
+    open advance[];
+    init_jmp: open emit_jmp_forward[];
+    while [tok_type != TOK_EOF] (
+        if [_parser_err == 1] (
+            open bxc_exit[];
+            ret 0;
+        )
+
+        if [tok_type == TOK_KW_BOX] (
+            open parse_box_decl[];
+        ) else if[open is_type_token[tok_type] == 1] (
+            open parse_symbol_decl[];
+        )
+    )
+    open apply_call_fixups[];
+    if [glob_init_entry != 0] (
+        open patch_jmp_[global_jmp, glob_init_entry];
+        open patch_jmp_[glob_init_tail_jmp, global_jmp+2];
+    ) else (
+        open patch_jmp_[global_jmp, global_jmp+2];
+    )
+)

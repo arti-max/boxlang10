@@ -1,0 +1,303 @@
+$incl "expr.box"
+$incl "../iasm/asmp.box"
+box find_fn[];
+box add_call_fixup[];
+
+word[32] _asmf_lines: @zero;
+
+box parse_ret[] (
+    open advance[];
+    if [tok_type != TOK_SEMICOLON] (
+        open parse_expr[];
+    )
+    open expect[TOK_SEMICOLON];
+    word jmpp: open emit_jmp_forward[];
+    open add_epilogue_jmp[jmpp];
+
+)
+
+box parse_var_decl[] (
+    byte vtype;
+    if [tok_type == TOK_STAR] (
+        open advance[]; // KW star
+        // определение указателя путём смещения
+        // токен STAR на 4 позиции влево, а токен
+        // данных первые 4 бита
+        // в функции оно расшифровывается в
+        // указатель нужного типа
+        word dat: (TOK_STAR << 4) + tok_type;
+        vtype: open __ttok_to_varc[dat];
+        //open printf["TODO: Pointers, now it is only %n\r\n", tok_type];
+    ) else (
+        vtype: open __ttok_to_varc[tok_type];
+    )
+    
+    byte type: vtype;
+    open advance[]; // KW type
+
+    word pool_pos: open add_to_pool[tok_str];
+    open expect[TOK_IDENT];
+    word pool_ptr: open get_pool_ptr[pool_pos];
+
+    if [open has_local[pool_ptr] == 1] (
+        _parser_err: 1;
+        open printf["Parser error: duplicate of local var: '%s'\r\n", pool_ptr];
+        open bxc_exit[];
+        ret;
+    )
+
+    // save variable to function area
+    _loc_stack_size:_loc_stack_size+2;
+    sword off: 0 - _loc_stack_size;
+    _loc_names[_loc_count]: pool_ptr;
+    _loc_bp_off[_loc_count]: off;
+    _loc_types[_loc_count]: type;
+    _loc_count:_loc_count+1;
+
+    // parse var init
+    if [tok_type == TOK_COLON] (
+        open advance[]; // kw colon
+        open parse_expr[];
+        if [type == VAR_BYTE] (
+            open store_al_bp[off];
+        ) else (
+            open store_ax_bp[off];
+        )
+    )
+    open expect[TOK_SEMICOLON];
+)
+
+box parse_assign[] (
+    word pool_pos: open add_to_pool[tok_str];
+    word pool_ptr: open get_pool_ptr[pool_pos];
+    open advance[]; // kw ident
+    byte isptr: 0;
+    if [tok_type == TOK_DOT] (
+    	open advance[];
+    	open expect[TOK_STAR];
+    	isptr: 1;
+    )
+    open expect[TOK_COLON];
+    open parse_expr[];
+
+    // проверка на то, локальная переменная или нет и дальнейшая работа с ней
+    // has_local = local
+    // has_gsym = global (global symbol - syms.box)
+    if [open has_local[pool_ptr] == 1] (
+        word _loc_idx: open get_local_id[pool_ptr];
+        byte type: _loc_types[_loc_idx];
+        sword off: _loc_bp_off[_loc_idx];
+        if [isptr == 1] (
+            open push16[AX];
+            open load_ax_bp[off];
+            open mov16_reg[BX, AX];
+            open pop16[AX];
+            if [type == VAR_PBYTE] (
+                open mov_mem_reg8[7, 0, AL];
+            ) else (
+                open mov_mem_reg16[7, 0, AX];
+            )
+        ) else (
+            if [type == VAR_BYTE] (
+                open store_al_bp[off];
+            ) else (
+                open store_ax_bp[off];
+            )
+        )
+    ) else if[open has_gsym[pool_ptr] == 1] (
+        word gid: open find_gsym[pool_ptr];
+        byte gtype: _sym_type[gid];
+        word goff: _sym_offset[gid];
+        if [isptr == 1] (
+            open push16[AX];
+            open load_ax_mem[goff];
+            open mov16_reg[BX, AX];
+            open pop16[AX];
+            if [gtype == VAR_PBYTE] (
+                open mov_mem_reg8[7, 0, AL];
+            ) else (
+                open mov_mem_reg16[7, 0, AX];
+            )
+        ) else (
+            if [gtype == VAR_BYTE] (
+                open store_mem_al[goff];
+            ) else (
+                open store_mem_ax[goff];
+            )
+        )
+    ) else (
+        open printf["Parser error: assign to unknow var: '%s'\r\n", pool_ptr];
+        open bxc_exit[];
+    )
+    
+    open expect[TOK_SEMICOLON];
+)
+
+box parse_box_call[] (
+    open advance[]; // kw open
+    word pool_pos: open add_to_pool[tok_str];
+    open expect[TOK_IDENT];
+
+    word pool_ptr: open get_pool_ptr[pool_pos];
+
+    // проверка, есть ли функция, если нет, 
+    // то добавляем её в список фукнций, 
+    // но помечаем как необъявленную
+    sword _fn_d: open find_fn[pool_ptr];
+    word fid: 0;
+    word addr: 0;
+    if [_fn_d == -1] (
+        // open printf["Call undefined function: %s, maybe define later in code\r\n", pool_ptr];
+        _fn_names[_fn_count]: pool_ptr;
+        _fn_is_defined[_fn_count]: 0;
+        fid: _fn_count;
+        _fn_count:_fn_count+1;
+    ) else (
+        fid: _fn_d;
+        addr: _fn_addr[_fn_d];
+    )
+
+    byte argc: 0;
+    // парсим аргументы, кладём на стек
+    // TODO: type checking
+    open expect[TOK_LBRACKET];
+    while [tok_type != TOK_RBRACKET] (
+        open parse_expr[];
+        open push16[AX];
+        argc:argc+1;
+        if [tok_type != TOK_RBRACKET] (
+            open expect[TOK_COMMA];
+        )
+    )
+    open expect[TOK_RBRACKET];
+    if [_fn_d != -1] (
+        open call_rel[addr];
+    ) else (
+        word fix_pos: open emit_call_forward[];
+        open add_call_fixup[fid, fix_pos];
+    )
+
+    if [argc != 0] (
+        open add_sp_imm[argc*2];
+    )
+
+    if [_open_expr == 0] (
+        open expect[TOK_SEMICOLON];
+    )
+    _open_expr: 0;
+)
+
+
+box parse_asm_block[] (
+    open advance[];
+    open expect[TOK_LBRACKET];
+    if [tok_type != TOK_STR] (
+        open printf["Parser error: not str in asm or null args"];
+        open bxc_exit[];
+    )
+    while [tok_type == TOK_STR] (
+        open iasm_process[tok_str];
+        open advance[];
+        if [tok_type == TOK_COMMA] (
+            open advance[];
+        )
+    )
+    open expect[TOK_RBRACKET];
+    open expect[TOK_SEMICOLON];
+)
+
+box parse_asmf_block[] (
+    open advance[];
+    open expect[TOK_LBRACKET];
+
+    word line_cnt: 0;
+    while [tok_type == TOK_STR] (
+        if [line_cnt >= 32] (
+            open printf["ASMF error: too many lines\r\n"];
+            open bxc_exit[];
+        )
+        word pool_pos: open add_to_pool[tok_str];
+        _asmf_lines[line_cnt]: open get_pool_ptr[pool_pos];
+        line_cnt:line_cnt+1;
+
+        open advance[];
+        if [tok_type == TOK_COMMA] (
+            open advance[];
+        )
+    )
+    open expect[TOK_RBRACKET];
+
+    // parse args
+    open expect[TOK_LPAREN];
+    word arg_cnt: 0;
+
+    // цикл перебора аргументов у asmf, в него входят:
+    // переменные (глобальные, локальные), числа.
+    // регестрирует аргументы до генерации кода asmf
+    while [tok_type != TOK_RPAREN && tok_type != TOK_EOF] (
+        if [arg_cnt >= 8] (
+            open printf["ASMF error: max 8 args\r\n"];
+            open bxc_exit[];
+        )
+
+        if [tok_type == TOK_IDENT] (
+            word p_pos: open add_to_pool[tok_str];
+            word p_ptr: open get_pool_ptr[p_pos];
+            if [open has_local[p_ptr] == 1] (
+                word loc_idx: open get_local_id[p_ptr];
+                _asmf_arg_kind[arg_cnt]: IA_MEM;
+                _asmf_arg_val[arg_cnt]: _loc_bp_off[loc_idx];
+                open advance[];
+            ) else if [open has_gsym[p_ptr] == 1] (
+                word g_idx: open find_gsym[p_ptr];
+                _asmf_arg_kind[arg_cnt]: IA_GMEM;
+                _asmf_arg_val[arg_cnt]: _sym_offset[g_idx];
+                open advance[];
+            ) else (
+                open printf["ASMF error: unknown var '%s'\r\n", p_ptr];
+                open bxc_exit[];
+            )
+            
+        ) else if [tok_type == TOK_NUM] (
+            _asmf_arg_kind[arg_cnt]: IA_IMM;
+            _asmf_arg_val[arg_cnt]: tok_val;
+            open advance[];
+        ) else (
+            open printf["ASMF error: invalid arg token %n\r\n", tok_type];
+            open bxc_exit[];
+        )
+
+        arg_cnt:arg_cnt+1;
+        if [tok_type == TOK_COMMA] (
+            open advance[];
+        )
+    )
+
+    open expect[TOK_RPAREN];
+    open expect[TOK_SEMICOLON];
+
+    word i: 0;
+    while [i < line_cnt] (
+        open iasm_process[_asmf_lines[i]];
+        i:i+1;
+    )
+)
+
+box parse_stmt[] (
+    if [tok_type == TOK_KW_RET] (
+        open parse_ret[];
+    ) else if [open is_type_token[tok_type] == 1] (
+        open parse_var_decl[];
+    ) else if [tok_type == TOK_IDENT] (
+        open parse_assign[];
+    ) else if [tok_type == TOK_KW_OPEN] (
+        open parse_box_call[];
+    ) else if [tok_type == TOK_KW_ASM] (
+        open parse_asm_block[];
+    ) else if [tok_type == TOK_KW_ASMF] (
+        open parse_asmf_block[];
+    ) else (
+        open printf["Parser error: Unknow stmt '%n'\r\n", tok_type];
+        open bxc_exit[];
+    )
+)
